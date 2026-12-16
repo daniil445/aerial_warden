@@ -15,6 +15,7 @@ class CommandSender : public QObject
 {
     Q_OBJECT
 public:
+    void setPlaybackBlocked(bool blocked) { m_playbackBlocked = blocked; }
     QString main_ip;
     int main_port = 0;
     CommandSender(QObject* parent = nullptr)
@@ -82,8 +83,11 @@ public:
         if (!parseNumbers(value, 2, values)) return;
         sendUserUpdate(QJsonObject{{"ptz", QJsonObject{{"move", values}}}});
     }
-    void sendTarget(int dig_name,int f_count,int filled,QPointF angle,QPoint pix){
+    void sendTarget(int dig_name,int f_count,int filled,QPointF angle,QPoint pix,
+                    const QString &camera = QStringLiteral("rgb")){
+        if (camera != "rgb" && camera != "ir") return;
         QJsonObject target;
+        target["camera"] = camera;
         target["id"] = dig_name;
         target["f_step"] = f_count;
         target["filled"] = filled != 0;
@@ -136,6 +140,7 @@ public:
 private:
     void sendPacket(const QJsonObject& packet)
     {
+        if (m_playbackBlocked) return;
         const QByteArray data = QJsonDocument(packet).toJson(QJsonDocument::Compact);
         if (socket->writeDatagram(data, QHostAddress(main_ip), main_port) == -1)
             qWarning() << "UDP command send failed:" << socket->errorString();
@@ -159,4 +164,5 @@ private:
         return true;
     }
     QUdpSocket* socket;
+    bool m_playbackBlocked = false;
 };

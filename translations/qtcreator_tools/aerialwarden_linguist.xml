@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='utf-8'?>
+<externaltool id="aerialwarden_linguist">
+  <description>Open the Russian translation of EOS EYE in Qt Linguist.</description>
+  <displayname>Edit Russian translation</displayname>
+  <category>Qt Linguist</category>
+  <order>1</order>
+  <executable>
+    <path>C:/Qt/6.11.0/mingw_64/bin/linguist.exe</path>
+    <arguments>"C:/Dev_department/project_qt/AerialWarden/translations/aerialwarden_ru_RU.ts"</arguments>
+    <workingdirectory>C:/Dev_department/project_qt/AerialWarden</workingdirectory>
+  </executable>
+</externaltool>

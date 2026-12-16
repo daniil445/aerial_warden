@@ -37,12 +37,17 @@ public:
                                 std::unique_ptr<JoystickBackend> backend = makeJoystickBackend());
     void suspend();
     void setEnabled(bool enabled);
+    void setPrecisionEnabled(bool enabled);
+    bool precisionEnabled() const { return m_precisionEnabled; }
     void setContinuousZoom(bool continuous);
+    void setZoomEnabled(bool enabled);
     void poll();
     std::function<QPointF()> speedLimits;
     std::function<bool()> inputAllowed;
 
 signals:
+    void targetSelectionRequested();
+    void followingStopRequested();
     void precisionModeChanged(bool enabled);
     void controlStarted();
     void velocityChanged(QPointF velocity);
@@ -66,6 +71,7 @@ private:
     bool m_precisionEnabled = false;
     int m_zoomDirection = 0;
     bool m_zoomReady = false;
+    bool m_zoomEnabled = true;
     int m_focusDirection = 0;
     bool m_focusReady = false;
     QElapsedTimer m_focusHeartbeat;

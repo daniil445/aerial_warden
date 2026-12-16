@@ -20,13 +20,15 @@ class motion_controller : public QWidget
 public:
     explicit motion_controller(QWidget *parent = nullptr);
     ~motion_controller();
-    double x_speed;
-    double y_speed;
+    double x_speed = 0;
+    double y_speed = 0;
     QPointF mouseSpeedLimits() const;
     QPointF joystickSpeedLimits() const;
+    void setPrecisionMode(bool enabled);
     void restorePreferences(QSettings &settings);
     void savePreferences(QSettings &settings) const;
-    bool screenClickEnabled() const;
+    bool clickFollowEnabled() const;
+    bool clickMovementEnabled() const;
     bool stabilizationEnabled() const;
 
 signals:
@@ -40,7 +42,8 @@ signals:
     void update_speed_x_y(double,double);
     void send_zoom(int);
     void change_cam(int);
-    void update_screen_click(int);
+    void clickFollowChanged(bool enabled);
+    void clickMovementChanged(bool enabled);
     void update_stabilization_click(int);
 
 protected:
@@ -51,8 +54,10 @@ public slots:
     void update_aim(QVector2D,QVector3D,QVector3D,QVector3D);
     void update_zoom(int zoom);
 private:
+    void recomputeSpeeds();
     void appendPosition(const QString &name, double x, double y);
     bool m_havePosition = false;
+    bool m_precisionEnabled = false;
     Ui::motion_controller *ui;
     QTimer *upd_tmr;
 

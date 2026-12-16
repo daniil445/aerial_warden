@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='utf-8'?>
+<externaltool id="aerialwarden_lupdate">
+  <description>Extract source texts from the EOS EYE project into the TS catalogue.</description>
+  <displayname>Update translation sources</displayname>
+  <category>Qt Linguist</category>
+  <order>2</order>
+  <executable>
+    <path>C:/Qt/6.11.0/mingw_64/bin/lupdate.exe</path>
+    <arguments>"C:/Dev_department/project_qt/AerialWarden/AerialWarden.pro" -no-obsolete -locations relative</arguments>
+    <workingdirectory>C:/Dev_department/project_qt/AerialWarden</workingdirectory>
+  </executable>
+</externaltool>

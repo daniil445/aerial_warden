@@ -196,6 +196,7 @@ GstFlowReturn RtspReceiver::on_new_sample(GstAppSink *sink, gpointer user_data)
         }
         const quint64 frameIndex = self->m_decodedFrameIndex.fetch_add(
             1, std::memory_order_relaxed);
+
         QImage ownedFrame = img.copy();
 
         // Unlike frameReady, this signal is deliberately not coalesced: while a

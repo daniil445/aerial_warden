@@ -20,3 +20,16 @@ The QM file is embedded in `img.qrc` and loaded before constructing the windows.
 After editing the TS file, run lrelease and rebuild the application to update
 the embedded translation. Runtime language switching is not implemented.
 The application name `EOS EYE` remains the same in both languages.
+
+## Qt Creator
+
+External tool definitions are stored in `qtcreator_tools/` and installed in
+`%APPDATA%/QtProject/qtcreator/externaltools/` on this computer.
+Restart Qt Creator after installing them. Under **Tools > External > Qt Linguist**:
+
+- **Edit Russian translation** opens this project's Russian TS file in Linguist.
+- **Update translation sources** runs lupdate for this project.
+- **Compile Russian translation** generates the QM file; rebuild the application afterwards.
+
+These definitions use the local project path and Qt 6.11 MinGW tools. Update
+their paths when moving the project or changing the Qt installation.

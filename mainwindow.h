@@ -27,6 +27,15 @@ class InterfaceSettings;
 QT_END_NAMESPACE
 
 class JoystickController;
+class ManualZoomController;
+class SkyScanDialog;
+class AISettingsDialog;
+class RecordingPlayer;
+class QToolBar;
+class QSlider;
+class QLabel;
+class QDialog;
+class InterfaceLayoutController;
 
 class MainWindow : public QMainWindow
 {
@@ -47,6 +56,7 @@ signals:
     void show_movement(bool);
     void update_zoom(double);
 public slots:
+    void selectTargetAtCrosshair();
     void shutdownAndSave();
     void try_to_connect(QStringList);
     void update_meta(quint64 frame, int zoom);
@@ -66,7 +76,6 @@ private slots:
     void on_btn_search_clicked(bool checked);
     void on_btn_dist_clicked(bool checked);
     void on_obj_list_itemClicked(QListWidgetItem *item);
-    void on_obj_list_move_itemClicked(QListWidgetItem *item);
     void on_self_record_clicked(bool checked);
     void on_stream_record_clicked(bool checked);
 
@@ -75,10 +84,49 @@ protected:
     bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
+    void setupInterfaceLayoutEditor(QDialog *dialog);
+    void updateRgbOnlyControls();
+    void updateManualZoomControls();
+    ManualZoomController *m_manualZoom = nullptr;
+    bool m_precisionMode = false;
+    InterfaceLayoutController *m_interfaceLayout = nullptr;
+    void selectAndFollowTarget(const QString &key);
+    void stopFollowing();
+    void setupPlayback();
+    void openRecording();
+    void loadRecording(const QString &file);
+    friend class PlaybackTest;
+    void leavePlayback();
+    void setPlaybackUi(bool enabled);
+    bool m_playbackMode = false;
+    QString m_liveWindowTitle;
+    RecordingPlayer *m_player = nullptr;
+    QToolBar *m_playbackBar = nullptr;
+    QSlider *m_playbackPosition = nullptr;
+    QLabel *m_playbackTime = nullptr;
+    QAction *m_playbackPause = nullptr, *m_playbackOpen = nullptr, *m_playbackClose = nullptr;
+    QMap<QWidget *, bool> m_playbackWidgetStates;
+    QMap<QAction *, bool> m_playbackActionStates;
+    SkyScanDialog *m_skyScanDialog = nullptr;
+    AISettingsDialog *m_aiSettingsDialog = nullptr;
+    QString m_requestedAiPreset;
+    QTimer m_aiPresetRetryTimer;
+    QElapsedTimer m_aiPresetRequestAge;
+    void requestAiPreset(const QString &filename);
+    void updateAiPresetStatus(const QJsonObject &packet);
+    void updateFollowingStatus(const QJsonObject &packet);
+    bool m_haveFollowingTelemetry = false;
+    void stopAutoZoom();
+    void sendAutoZoomSettings(bool enabled);
+    void updateAutoZoom(const QJsonObject &packet);
+    QJsonObject m_autoZoomSettings;
+    QElapsedTimer m_autoZoomSettingsSent;
+    QSize m_rgbSourceSize;
     bool m_primaryInfrared = false;
-    bool m_rightBoxAlignmentPending = false;
-    void alignRightBox();
-    void scheduleRightBoxAlignment();
+    int m_defaultControlPanelTop = 0;
+    bool m_interfaceLayoutPending = false;
+    void alignInterfaceLayout();
+    void scheduleInterfaceLayout();
     QElapsedTimer m_rgbFrameAge, m_irFrameAge;
     int m_rgbFramesReceived = 0, m_irFramesReceived = 0;
     bool bothVideoStreamsLive() const;
@@ -108,7 +156,7 @@ private:
     StreamRecorder* stream_ir_recorder;
 
     QMap <QString,Detection> storage;
-    QMap <QString,Detection> storage_move;
+    QMap<QString,Detection> ir_storage;
 
     QSize m_recordSize;
     QMetaObject::Connection m_recordFrameConnection;
@@ -118,6 +166,7 @@ private:
 
     struct PendingTelemetryLine {
         quint64 sourceTimestamp=0;
+        QJsonObject atFrame;
     };
     struct TelemetryOutput {
         QFile file;
@@ -161,6 +210,8 @@ private:
     void setZoomSelection(int value);
     JoystickController* m_joystick = nullptr;
     QString focus_name;
+    QString m_focusCamera = QStringLiteral("rgb");
+    QString m_followCamera;
     int main_port;
     int meta_port;
     int rgb_port;

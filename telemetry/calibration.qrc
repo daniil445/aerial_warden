@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/telemetry">
+    <file alias="model.json">model.json</file>
+  </qresource>
+</RCC>

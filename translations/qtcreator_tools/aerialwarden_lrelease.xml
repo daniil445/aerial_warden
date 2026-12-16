@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='utf-8'?>
+<externaltool id="aerialwarden_lrelease">
+  <description>Compile the TS catalogue to the embedded QM file. Rebuild the application afterwards.</description>
+  <displayname>Compile Russian translation</displayname>
+  <category>Qt Linguist</category>
+  <order>3</order>
+  <executable>
+    <path>C:/Qt/6.11.0/mingw_64/bin/lrelease.exe</path>
+    <arguments>"C:/Dev_department/project_qt/AerialWarden/translations/aerialwarden_ru_RU.ts" -qm "C:/Dev_department/project_qt/AerialWarden/translations/aerialwarden_ru_RU.qm"</arguments>
+    <workingdirectory>C:/Dev_department/project_qt/AerialWarden</workingdirectory>
+  </executable>
+</externaltool>

@@ -10,6 +10,7 @@
 #include <QVector3D>
 #include <QVector2D>
 #include <QPainter>
+#include <QFontMetricsF>
 #include <QElapsedTimer>
 #include "func_and_structure.h"
 
@@ -24,14 +25,31 @@ class VideoWidget : public QOpenGLWidget, protected QOpenGLFunctions
 public:
     explicit VideoWidget(QWidget* parent = nullptr);
     QSize sourceSize() const { return curr_size; }
+    QString targetAtCrosshair() const;
+    QString targetAtPosition(const QPointF &widgetPosition) const;
+    void setTargetSelectionMargins(int x, int y) { m_selectionX=qBound(1,x,50); m_selectionY=qBound(1,y,50); update(); }
+    void setTargetSelectionPreview(bool visible) { m_selectionPreview=visible; update(); }
+    void setPredictionCirclesVisible(bool visible) { m_predictionCirclesVisible=visible; update(); }
+    void setHideOtherDetectionsWhileFollowing(bool hide) { m_hideOtherDetectionsWhileFollowing=hide; update(); }
+    void setPlaybackMode(bool enabled);
+    void setPlaybackFrame(const QImage &image, const QJsonObject &packet);
+    const QMap<QString, Detection> &playbackObjects() const { return m_playbackStorage; }
     void setPrecisionMode(bool enabled) { m_precisionMode = enabled; update(); }
     void setPreviewBorder(bool visible) { m_previewBorder = visible; update(); }
+    void setPreviewMode(bool preview);
+    bool isPreviewMode() const { return m_previewMode; }
+    void setPreviewOpacity(qreal opacity);
+    qreal previewOpacity() const { return m_previewOpacity; }
+    qreal effectiveVideoOpacity() const { return m_previewMode ? m_previewOpacity : 1.0; }
+    QImage renderFrameForDisplay(const QImage &frame);
+    void setInterfaceEditing(bool editing);
     void setOverlaysEnabled(bool enabled) {
         if (m_overlaysEnabled == enabled) return;
         m_overlaysEnabled = enabled;
         update();
     }
     bool mouseSteeringActive() const { return m_mouseSteering; }
+    QPoint mouseSteeringSectors() const { return m_mouseSectors; }
     void setMouseSteeringOverlayVisible(bool visible) { m_showMouseSteering = visible; update(); }
     QImage renderFrameForRecording(const QImage& frame);
     // May be called by the recorder's streaming thread; reads no GUI objects.
@@ -47,7 +65,8 @@ public:
     bool show_aim =true;
     bool show_degree =true;
     bool show_text =true;
-    bool enable_click=true;
+    bool enable_click=true; // Pointing by left-click/drag, independent of target capture.
+    bool enable_target_click=true;
 
     bool test_verificated=false;
     bool test_search=false;
@@ -55,6 +74,8 @@ public:
     bool clear_image=false;
     bool get_clear_frame=false;
 signals:
+    void previewActivated();
+    void targetSelectionRequested(const QString &key);
     void update_list();
     void update_size(QSize size);
     void set_meta_f_z(quint64 frame, int zoom);
@@ -72,10 +93,9 @@ public slots:
     void setFrame(quint64 name,const QImage& img);
     void setMeta(const QJsonObject& obj);
     void update_focus(Detection);
-    void link_storages(QMap<QString, Detection>* move, QMap<QString, Detection>* storage)
+    void link_storages(QMap<QString, Detection>* storage)
     {
         m_storage = storage;
-        m_storage_move = move;    
     }
 
 protected:
@@ -91,12 +111,28 @@ protected:
 private slots:
     void onImageClicked(QPoint p);
 private:
+    static constexpr int DETECTION_RETENTION_FRAMES = 30;
+    void ageDetections();
     void paintPreviewBorder(QPainter *painter);
+    void paintDisplayOverlays(QPainter *painter);
+    void paintPreviewComposite(QPainter *painter,const QImage &frame);
+    void updatePreviewUnderlays();
     bool m_previewBorder = false;
+    bool m_previewMode = false;
+    qreal m_previewOpacity = 1.0;
+    bool m_interfaceEditing = false;
+    bool m_previewClickPending = false;
+    QPointF m_previewPressPosition;
+    int m_selectionX=25, m_selectionY=25;
+    bool m_selectionPreview=false;
     void stopMouseSteering();
     void paintMouseSteering(QPainter* painter);
+    bool selectableDetection(const Detection &det) const;
+    bool m_targetClickGesture = false;
     bool m_mouseSteering = false;
     bool m_overlaysEnabled = true;
+    bool m_predictionCirclesVisible = true;
+    bool m_hideOtherDetectionsWhileFollowing = false;
     bool m_precisionMode = false;
     QImage m_precisionIcon;
     bool m_showMouseSteering = true;
@@ -104,11 +140,14 @@ private:
     QPointF m_mousePosition;
     QPoint m_mouseSectors;
     int m_wheelRemainder = 0;
-    QMap<QString, Detection>* m_storage_move = nullptr;
     QMap<QString, Detection>* m_storage = nullptr;
+    bool m_playbackMode = false;
+    QMap<QString, Detection> m_playbackStorage;
+    QMap<QString, Detection> *m_liveStorage = nullptr;
 
     mutable QMutex m_recordingTelemetryMutex;
     QJsonObject m_recordingTelemetry;
+    qint64 m_recordingTelemetryReceivedMs = -1;
     QString m_recordingCamera;
     QMutex m_queueMutex;
     static constexpr int MAX_QUEUE = 8;
@@ -148,15 +187,20 @@ private:
     double pps = 0;
     double dps = 0;
 
-    QVector<Detection> last_detection;
     QStringList m_objectNames;
     Detection main_obj;
     Detection target_obj;
+      QPointF target_angle_offset;
+    bool target_angles_valid = false, target_pixels_valid = false;
     QColor green_overlay=QColor(0, 0xdd, 0, 0xaa);
     QColor red_overlay=QColor(0xdd, 0, 0, 0xaa);
+    QColor purple_overlay=QColor(0xbb, 0x55, 0xff, 0xff);
+    bool m_aiPoseTest = false;
+    double m_aiTestAzimuth = 0.0;
     QColor gray_overlay=QColor(0xdd, 0xdd, 0xdd, 0xff);
     void paint_overlay(QPainter *);
     void paint_ai_objs(QPainter *,QVector<Detection>);
+    void paintTarget(QPainter *);
     void draw_aim(QPainter *painter,QPoint,QPointF coef=QPointF(1,1),QColor col=QColor(0, 0xdd, 0, 0xaa));
     // void draw_azimuth_scale(QPainter*, double);
     // void drawPitchScale(QPainter*, double);
@@ -167,8 +211,8 @@ private:
 
     inline void draw_degree( QPainter* painter, const QVector2D& camera_angle, const QPointF& p1_deg, const QPointF& p2_deg, const QPointF& fov, const QSize& size, const bool type, QColor col = QColor(0xdd,0,0xdd,0xaa))
     {
-        QPoint p1 = globalToLocal(camera_angle, p1_deg, zoom, size, type);
-        QPoint p2 =  globalToLocal( camera_angle, p2_deg, zoom, size, type);
+        QPoint p1 = globalToLocal(camera_angle, p1_deg, zoom, size, type,curr_size);
+        QPoint p2 =  globalToLocal( camera_angle, p2_deg, zoom, size, type,curr_size);
         painter->save();
         painter->setPen(QPen(col,2));
         painter->drawLine(p1.x(),p1.y(),p2.x(),p1.y());
@@ -176,7 +220,7 @@ private:
         painter->restore();
     }
     void draw_test_marker(QPainter* painter,  QVector2D camera_angle, QPointF marker_angle, int zoom, QSize image_size, const bool type, QColor col=QColor(0xdd, 0, 0xdd, 0xaa)){
-        QPoint p = globalToLocal( camera_angle, marker_angle, zoom, image_size, type);
+        QPoint p = globalToLocal( camera_angle, marker_angle, zoom, image_size, type,curr_size);
         if(p.x() < -100 || p.x() > image_size.width()+100) return;
         if(p.y() < -100 || p.y() > image_size.height()+100) return;
         painter->save();
@@ -194,7 +238,7 @@ private:
         painter->drawLine( p.x(), p.y()+r, p.x(),p.y()+r2);
 
         // painter->drawEllipse(p,6,6);
-        painter->drawText( p.x()+10, p.y()-10, QString("%1 %2") .arg(marker_angle.x(),0,'f',2).arg(marker_angle.y(),0,'f',2));
+        drawOverlayText(painter,  p.x()+10, p.y()-10, QString("%1 %2") .arg(marker_angle.x(),0,'f',2).arg(marker_angle.y(),0,'f',2));
         painter->restore();
     }
     void drawMotionVector(QPainter* painter, QVector2D speed, QColor col=QColor(0xdd, 0xdd, 0, 0xaa)){
@@ -219,7 +263,7 @@ private:
         QPointF p2(end.x() - head*cos(angle + M_PI/6),end.y() + head*sin(angle + M_PI/6));
         painter->drawLine(end, p1.toPoint());
         painter->drawLine(end, p2.toPoint());
-        painter->drawText(end + QPoint(10, -10),QString("%1 %2").arg(speed.x(),0,'f',1).arg(speed.y(),0,'f',1));
+        drawOverlayText(painter, end + QPoint(10, -10),QString("%1 %2").arg(speed.x(),0,'f',1).arg(speed.y(),0,'f',1));
     }
 
     void drawVector(QPainter* painter, QPoint start, QPoint stop, QPointF coef, QColor col=QColor(0x00, 0xdd, 0, 0xaa)){
@@ -235,16 +279,37 @@ private:
         QPointF p2(stop.x() - head*cos(angle + M_PI/6),stop.y() + head*sin(angle + M_PI/6));
         painter->drawLine(stop, p1.toPoint());
         painter->drawLine(stop, p2.toPoint());
-//        painter->drawText(stop + QPoint(10, -10),QString("%1 %2").arg(stop.x()-start.x(),0,'f',1).arg(stop.y()-start.y(),0,'f',1));
+//        drawOverlayText(painter, stop + QPoint(10, -10),QString("%1 %2").arg(stop.x()-start.x(),0,'f',1).arg(stop.y()-start.y(),0,'f',1));
+    }
+
+    static void drawOverlayText(QPainter *painter, const QPointF &baseline, const QString &text)
+    {
+        if (text.isEmpty()) return;
+        const QRectF textBounds = QFontMetricsF(painter->font()).boundingRect(text).translated(baseline);
+        painter->fillRect(textBounds.adjusted(-3, -2, 3, 2), QColor(0, 0, 0, 150));
+        painter->drawText(baseline, text);
+    }
+
+    static void drawOverlayText(QPainter *painter, qreal x, qreal y, const QString &text)
+    {
+        drawOverlayText(painter, QPointF(x, y), text);
+    }
+
+    static void drawOverlayText(QPainter *painter, const QRect &bounds, int flags, const QString &text)
+    {
+        if (text.isEmpty()) return;
+        const QRect textBounds = painter->boundingRect(bounds, flags, text);
+        painter->fillRect(textBounds.adjusted(-3, -2, 3, 2), QColor(0, 0, 0, 150));
+        painter->drawText(bounds, flags, text);
     }
 
     void draw_azimuth_scale(QPainter *painter,double headingDeg,double zoom)
     {
-        const int y=painter->fontMetrics().height()+16;
+        const int y=12;
         const int scaleWidth=width()*0.8;
         const int centerX=width()/2;
         const int leftX=centerX-scaleWidth/2;
-        const double hfov=HFOV_RGB[qBound(0, qRound(zoom)-1, int(HFOV_RGB.size())-1)];
+        const double hfov=cameraFieldOfView(qRound(zoom),curr_size.isEmpty()?size():curr_size,objectName().contains("RGB")).x();
         const double halfFov=hfov*0.5;
 
         painter->setPen(QPen(green_overlay,2));
@@ -286,27 +351,36 @@ private:
                 text=QString::number(normDeg);
             }
             int tw=fm.horizontalAdvance(text);
-            painter->drawText( x-tw/2, y+tickHeight+fm.height(), text);
+            drawOverlayText(painter,  x-tw/2, y+tickHeight+fm.height(), text);
         }
-        painter->setPen(QPen(red_overlay,3));
+        double zeroDelta = std::fmod(-headingDeg, 360.0);
+        if (zeroDelta > 180.0) zeroDelta -= 360.0;
+        if (zeroDelta < -180.0) zeroDelta += 360.0;
+        if (qAbs(zeroDelta) <= halfFov) {
+            const int zeroX = qRound(centerX + zeroDelta / hfov * scaleWidth);
+            painter->setPen(QPen(red_overlay,3));
+            painter->drawLine(zeroX,y-12,zeroX,y+22);
+        }
+        painter->setPen(QPen(purple_overlay,3));
         painter->drawLine(centerX,y-10,centerX,y+15);
         painter->setPen(QPen(gray_overlay,3));
-        double minutes=qAbs(headingDeg-qFloor(headingDeg))*60.0;
-        double seconds=(minutes-qFloor(minutes))*60.0;
-        const QString heading = QString("%1°  %2'  %3''").arg(headingDeg,0,'f',2)
-                .arg(minutes,0,'f',1).arg(seconds,0,'f',1);
-        painter->drawText(QRect(0, 2, width(), fm.height()), Qt::AlignCenter, heading);
+        const double normalizedHeading = std::fmod(std::fmod(headingDeg, 360.0) + 360.0, 360.0);
+        const int headingSeconds = qRound(normalizedHeading * 3600.0) % (360 * 3600);
+        const QString heading = QString("%1°  %2'  %3''").arg(headingSeconds / 3600)
+                .arg((headingSeconds / 60) % 60).arg(headingSeconds % 60);
+        const int headingWidth = fm.horizontalAdvance(heading) + 12;
+        const QRect headingRect(centerX-headingWidth/2, y+24, headingWidth, fm.height()+6);
+        drawOverlayText(painter, headingRect, Qt::AlignCenter, heading);
     }
 
     void drawPitchScale(QPainter *painter,double pitchDeg,double zoom)
     {
         QFontMetrics fm(painter->font());
-        const int textWidth = qMax(fm.horizontalAdvance("-180.00°"), fm.horizontalAdvance("60.0''")) + 8;
-        const int x=width()-textWidth-14;
+        const int x=width()-14;
         const int scaleHeight=height()*0.8;
         const int centerY=height()/2;
         const int topY=centerY-scaleHeight/2;
-        const double vfov=VFOV_RGB[qBound(0, qRound(zoom)-1, int(VFOV_RGB.size())-1)];
+        const double vfov=cameraFieldOfView(qRound(zoom),curr_size.isEmpty()?size():curr_size,objectName().contains("RGB")).y();
         const double halfFov=vfov*0.5;
         painter->setPen(QPen(green_overlay,2));
         painter->drawLine(x,topY,x,topY+scaleHeight);
@@ -331,22 +405,27 @@ private:
             painter->drawLine(x-tick,y,x,y);
             if(!major)
                 continue;
-            QString text;
-            if(step>=1.0) text=QString::number(qRound(deg));
-            else text=QString::number(deg,'f',1);
-            painter->drawText(QRect(x-tick-65, y-fm.height()/2, 60, fm.height()),
+            const QString text=QString::number(qRound(deg));
+            drawOverlayText(painter, QRect(x-tick-65, y-fm.height()/2, 60, fm.height()),
                               Qt::AlignRight | Qt::AlignVCenter, text);
         }
-        painter->setPen(QPen(red_overlay,3));
+        if (qAbs(pitchDeg) <= halfFov) {
+            const double zeroNorm = tan(qDegreesToRadians(-pitchDeg)) / tan(qDegreesToRadians(halfFov));
+            const int zeroY = qRound(centerY - zeroNorm * scaleHeight * 0.5);
+            painter->setPen(QPen(red_overlay,3));
+            painter->drawLine(x-22,zeroY,x+12,zeroY);
+        }
+        painter->setPen(QPen(purple_overlay,3));
         painter->drawLine(x-15,centerY,x+10,centerY);
         painter->setPen(QPen(gray_overlay,3));
-        double minutes=qAbs(pitchDeg-qFloor(pitchDeg))*60.0;
-        double seconds=(minutes-qFloor(minutes))*60.0;
-        const QStringList values{QString("%1°").arg(pitchDeg,0,'f',2),
-                                 QString("%1'").arg(minutes,0,'f',1),
-                                 QString("%1''").arg(seconds,0,'f',1)};
-        for (int i=0; i<values.size(); ++i)
-            painter->drawText(QRect(x+12, centerY-3*fm.height()/2+i*fm.height(),
-                                    textWidth, fm.height()), Qt::AlignCenter, values[i]);
+        const int pitchSeconds = qRound(qAbs(pitchDeg) * 3600.0);
+        const QString pitchDegrees = (pitchDeg < 0 && pitchSeconds != 0 ? QStringLiteral("-") : QString())
+                + QString::number(pitchSeconds / 3600);
+        const QString pitch = QString("%1°  %2'  %3''").arg(pitchDegrees)
+                .arg((pitchSeconds / 60) % 60).arg(pitchSeconds % 60);
+        const int textWidth = fm.horizontalAdvance(pitch) + 12;
+        const QRect pitchRect(x-24-textWidth, centerY-(fm.height()+6)/2,
+                              textWidth, fm.height()+6);
+        drawOverlayText(painter, pitchRect, Qt::AlignCenter, pitch);
     }
 };

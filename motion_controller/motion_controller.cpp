@@ -35,7 +35,7 @@ motion_controller::motion_controller(QWidget *parent) :
     connect(table, &QTableWidget::itemChanged, this, [this]() { emit preferencesChanged(); });
     connect(ui->add_position, &QPushButton::clicked, this, [this, table]() {
         if (!m_havePosition) return;
-        appendPosition(tr("Position %1").arg(table->rowCount() + 1), aim_x, aim_y);
+        appendPosition(tr("Позиция %1").arg(table->rowCount() + 1), aim_x, aim_y);
         table->selectRow(table->rowCount() - 1);
         emit preferencesChanged();
     });
@@ -127,28 +127,20 @@ motion_controller::motion_controller(QWidget *parent) :
 
     connect(ui->pb_home,       &QPushButton::pressed,[=]() {emit keyPressEvent(new QKeyEvent(QEvent::KeyPress, Qt::Key_H, Qt::NoModifier));});
     connect(ui->speed_slider, &QSlider::valueChanged, [=](int val) {ui->sb_x_speed->setValue(val/10.0); ui->sb_y_speed->setValue(val/10.0);});
-    connect(ui->sb_x_speed, &QDoubleSpinBox::valueChanged, [=](double val) {x_speed=(ui->zoom_ratio->isChecked())?val/cam_zoom:val;
-                                                                            emit update_speed_x_y(x_speed,y_speed);});
-    connect(ui->sb_y_speed, &QDoubleSpinBox::valueChanged, [=](double val) {y_speed=(ui->zoom_ratio->isChecked())?val/cam_zoom:val;
-                                                                            emit update_speed_x_y(x_speed,y_speed);});
-    connect(ui->screen_click, &QCheckBox::stateChanged, this, &motion_controller::update_screen_click);
-    connect(ui->stabilization_click, &QCheckBox::stateChanged, this, &motion_controller::update_stabilization_click);
-    connect(ui->zoom_ratio, &QCheckBox::toggled, this, [this]() {
-        const double divisor = ui->zoom_ratio->isChecked() ? qMax(1.0, cam_zoom) : 1.0;
-        x_speed = ui->sb_x_speed->value() / divisor;
-        y_speed = ui->sb_y_speed->value() / divisor;
-        emit update_speed_x_y(x_speed, y_speed);
+    connect(ui->sb_x_speed, &QDoubleSpinBox::valueChanged, this, &motion_controller::recomputeSpeeds);
+    connect(ui->sb_y_speed, &QDoubleSpinBox::valueChanged, this, &motion_controller::recomputeSpeeds);
+    connect(ui->click_follow, &QCheckBox::toggled, this, &motion_controller::clickFollowChanged);
+    connect(ui->disable_click_move, &QCheckBox::toggled, this, [this](bool disabled) {
+        emit clickMovementChanged(!disabled);
     });
-    for (auto *box : {ui->zoom_ratio, ui->screen_click, ui->stabilization_click})
+    connect(ui->stabilization_click, &QCheckBox::stateChanged, this, &motion_controller::update_stabilization_click);
+    connect(ui->zoom_ratio, &QCheckBox::toggled, this, &motion_controller::recomputeSpeeds);
+    for (auto *box : {ui->zoom_ratio, ui->click_follow, ui->disable_click_move, ui->stabilization_click})
         connect(box, &QCheckBox::toggled, this, &motion_controller::preferencesChanged);
     for (auto *spin : {ui->sb_x_speed, ui->sb_y_speed})
         connect(spin, &QDoubleSpinBox::valueChanged, this, &motion_controller::preferencesChanged);
 
-    QTimer::singleShot(200, this, [=]()
-    {
-        emit ui->sb_x_speed->valueChanged(ui->sb_x_speed->value());
-        emit ui->sb_y_speed->valueChanged(ui->sb_y_speed->value());
-    });
+    recomputeSpeeds();
 
 }
 
@@ -171,7 +163,12 @@ void motion_controller::restorePreferences(QSettings &settings)
             appendPosition(settings.value("name").toString(), x, y);
     }
     settings.endArray();
-    for (auto *box : {ui->zoom_ratio, ui->screen_click, ui->stabilization_click})
+    const bool legacyScreenClick = settings.value("pref/screen_click", true).toBool();
+    const bool clickFollow = settings.value("pref/click_follow", legacyScreenClick).toBool();
+    const bool disableClickMovement = settings.value("pref/disable_click_move", !legacyScreenClick).toBool();
+    ui->click_follow->setChecked(clickFollow);
+    ui->disable_click_move->setChecked(disableClickMovement);
+    for (auto *box : {ui->zoom_ratio, ui->stabilization_click})
         box->setChecked(settings.value("pref/" + box->objectName(), box->isChecked()).toBool());
     for (auto *spin : {ui->sb_x_speed, ui->sb_y_speed})
         spin->setValue(settings.value("pref/" + spin->objectName(), spin->value()).toDouble());
@@ -188,19 +185,22 @@ void motion_controller::savePreferences(QSettings &settings) const
         settings.setValue("y", ui->positions_table->item(row, 2)->data(Qt::UserRole));
     }
     settings.endArray();
-    for (auto *box : {ui->zoom_ratio, ui->screen_click, ui->stabilization_click})
+    for (auto *box : {ui->zoom_ratio, ui->click_follow, ui->disable_click_move, ui->stabilization_click})
         settings.setValue("pref/" + box->objectName(), box->isChecked());
     for (auto *spin : {ui->sb_x_speed, ui->sb_y_speed})
         settings.setValue("pref/" + spin->objectName(), spin->value());
 }
 
-bool motion_controller::screenClickEnabled() const { return ui->screen_click->isChecked(); }
+bool motion_controller::clickFollowEnabled() const { return ui->click_follow->isChecked(); }
+bool motion_controller::clickMovementEnabled() const { return !ui->disable_click_move->isChecked(); }
 bool motion_controller::stabilizationEnabled() const { return ui->stabilization_click->isChecked(); }
 
 QPointF motion_controller::mouseSpeedLimits() const
 {
     const double divisor = ui->zoom_ratio->isChecked() ? qMax(1.0, cam_zoom) : 1.0;
-    return QPointF(ui->sb_x_speed->value() / divisor, ui->sb_y_speed->value() / divisor);
+    const double precision = m_precisionEnabled ? 0.2 : 1.0;
+    return QPointF(ui->sb_x_speed->value() / divisor * precision,
+                   ui->sb_y_speed->value() / divisor * precision);
 }
 
 QPointF motion_controller::joystickSpeedLimits() const
@@ -208,8 +208,25 @@ QPointF motion_controller::joystickSpeedLimits() const
     return QPointF(ui->sb_x_speed->value(), ui->sb_y_speed->value());
 }
 
+void motion_controller::setPrecisionMode(bool enabled)
+{
+    if (m_precisionEnabled == enabled) return;
+    m_precisionEnabled = enabled;
+    recomputeSpeeds();
+}
+
+void motion_controller::recomputeSpeeds()
+{
+    const QPointF speed = mouseSpeedLimits();
+    if (x_speed == speed.x() && y_speed == speed.y()) return;
+    x_speed = speed.x();
+    y_speed = speed.y();
+    emit update_speed_x_y(x_speed, y_speed);
+}
+
 bool motion_controller::eventFilter(QObject *obj, QEvent *event)
 {
+    if (property("interfaceEditing").toBool()) return QObject::eventFilter(obj,event);
     if (event->type() == QEvent::KeyPress) {
         auto *key = static_cast<QKeyEvent*>(event);
         auto *widget = qobject_cast<QWidget*>(obj);
@@ -239,6 +256,7 @@ bool motion_controller::eventFilter(QObject *obj, QEvent *event)
 
 void motion_controller::keyPressEvent(QKeyEvent* event)
 {
+    if (property("interfaceEditing").toBool()) return;
     if (event->isAutoRepeat())
         return;
 
@@ -304,6 +322,7 @@ void motion_controller::keyPressEvent(QKeyEvent* event)
 
 void motion_controller::keyReleaseEvent(QKeyEvent* event)
 {
+    if (property("interfaceEditing").toBool()) return;
     if (event->isAutoRepeat()) return;
     bool isNumpad = event->modifiers() & Qt::KeypadModifier;
 
@@ -371,10 +390,9 @@ void motion_controller::update_zoom(int zoom)
     connected=true;
     cam_zoom=zoom;
     this->setEnabled(connected);
-    ui->l_mot_status->setText(connected ? tr("Connected") : tr("Disconnected"));
+    ui->l_mot_status->setText(connected?"Connected":"Disconnected");
     if(!connected) return;
-    x_speed=(ui->zoom_ratio->isChecked())?ui->sb_x_speed->value()/cam_zoom:ui->sb_x_speed->value();
-    y_speed=(ui->zoom_ratio->isChecked())?ui->sb_y_speed->value()/cam_zoom:ui->sb_y_speed->value();
+    recomputeSpeeds();
 }
 
 void motion_controller::appendPosition(const QString &name, double x, double y)

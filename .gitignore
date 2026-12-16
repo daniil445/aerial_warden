@@ -37,13 +37,12 @@ configs/*
 /.qmake.stash
 debug/*
 release/*
-doc/*
-video/*
 build/*
 .qtc_clangd/*
 model/*
 client/*
-videos/*
+video/*
+tests/*
 *.bat
 # qtcreator generated files
 *.pro.user*

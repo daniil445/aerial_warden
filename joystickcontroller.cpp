@@ -102,6 +102,15 @@ void JoystickController::setEnabled(bool enabled)
     m_enabled = enabled;
 }
 
+void JoystickController::setPrecisionEnabled(bool enabled)
+{
+    if (m_precisionEnabled == enabled) return;
+    m_precisionEnabled = enabled;
+    emit precisionModeChanged(m_precisionEnabled);
+    status(m_precisionEnabled ? QCoreApplication::translate("JoystickController", "Precision mode enabled (20% speed)")
+                             : QCoreApplication::translate("JoystickController", "Precision mode disabled"));
+}
+
 void JoystickController::setContinuousZoom(bool continuous)
 {
     if (m_continuousZoom == continuous) return;
@@ -109,6 +118,15 @@ void JoystickController::setContinuousZoom(bool continuous)
     m_zoomDirection = 0;
     m_zoomReady = false;
     m_continuousZoom = continuous;
+}
+
+void JoystickController::setZoomEnabled(bool enabled)
+{
+    if (m_zoomEnabled == enabled) return;
+    if (m_zoomDirection) emit zoomMotion(0);
+    m_zoomDirection = 0;
+    m_zoomReady = false;
+    m_zoomEnabled = enabled;
 }
 
 void JoystickController::disarm()
@@ -186,15 +204,22 @@ void JoystickController::poll()
     }
     const quint32 pressed = sample.buttons & ~m_previousButtons;
     m_previousButtons = sample.buttons;
+    // Stop also works while the movement trigger is waiting to be rearmed.
+    // It takes priority over selection if buttons 3 and 4 are pressed together.
+    if (pressed & (1u << 3)) { // Button 4
+        emit followingStopRequested();
+        return;
+    }
     if (!m_ready) {
         if (!trigger) { m_ready = true; status(QCoreApplication::translate("JoystickController", "Joystick ready: hold trigger 1 to move")); }
         return;
     }
+    if (pressed & (1u << 2)) { // Button 3, independent of the movement trigger.
+        emit targetSelectionRequested();
+        return; // The receiver may suspend manual movement to start following.
+    }
     if (pressed & (1u << 1)) {
-        m_precisionEnabled = !m_precisionEnabled;
-        emit precisionModeChanged(m_precisionEnabled);
-        status(m_precisionEnabled ? QCoreApplication::translate("JoystickController", "Precision mode enabled (20% speed)")
-                                  : QCoreApplication::translate("JoystickController", "Precision mode disabled"));
+        setPrecisionEnabled(!m_precisionEnabled);
     }
     const bool nearer = (sample.buttons & (1u << 8)) != 0; // Button 9
     const bool farther = (sample.buttons & (1u << 10)) != 0; // Button 11
@@ -208,14 +233,14 @@ void JoystickController::poll()
     }
     const bool minus = (sample.buttons & (1u << 4)) != 0;
     const bool plus = (sample.buttons & (1u << 5)) != 0;
-    if (!minus && !plus) m_zoomReady = true;
+    if (m_zoomEnabled && !minus && !plus) m_zoomReady = true;
     if (m_continuousZoom) {
-        const int direction = trigger && m_zoomReady && minus != plus ? (plus ? 1 : -1) : 0;
+        const int direction = m_zoomEnabled && m_zoomReady && minus != plus ? (plus ? 1 : -1) : 0;
         if (direction != m_zoomDirection) {
             m_zoomDirection = direction;
             emit zoomMotion(direction);
         }
-    } else if (trigger && m_zoomReady && minus != plus) {
+    } else if (m_zoomEnabled && m_zoomReady && minus != plus) {
         if (minus && (pressed & (1u << 4))) emit zoomStep(-1);
         if (plus && (pressed & (1u << 5))) emit zoomStep(1);
     }

@@ -40,6 +40,35 @@ QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {
 }
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus { border-color: #58A6FF; }
 QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled { color: #8B949E; background-color: #161B22; }
+/* Explicit spin buttons avoid Qt 6.6's native-style fallback with a QSS border. */
+QSpinBox::up-button, QDoubleSpinBox::up-button {
+    subcontrol-origin: border;
+    subcontrol-position: top right;
+    width: 16px;
+    background: #1C222B;
+    border-left: 1px solid #30363D;
+    border-top-right-radius: 3px;
+}
+QSpinBox::down-button, QDoubleSpinBox::down-button {
+    subcontrol-origin: border;
+    subcontrol-position: bottom right;
+    width: 16px;
+    background: #1C222B;
+    border-left: 1px solid #30363D;
+    border-bottom-right-radius: 3px;
+}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
+    image: url(:/img/image/arrows/arrow_up.png);
+    width: 7px; height: 7px;
+}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {
+    image: url(:/img/image/arrows/arrow_down.png);
+    width: 7px; height: 7px;
+}
+QSpinBox::up-button:hover, QSpinBox::down-button:hover,
+QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {
+    background: #30363D;
+}
 QComboBox QAbstractItemView { background: #161B22; selection-background-color: #2F81F7; }
 QAbstractItemView {
     background-color: #161B22;

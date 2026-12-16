@@ -19,6 +19,13 @@ INCLUDEPATH += $$PWD/motion_controller
 #DEFINES += QT_DISABLE_DEPRECATED_BEFORE=0x060000    # disables all the APIs deprecated before Qt 6.0.0
 
 SOURCES += \
+    aisettingsdialog.cpp \
+    manualzoomcontroller.cpp \
+    interfacelayoutcontroller.cpp \
+    telemetry/scale_z_linear_v1.cpp \
+    recordingplayer.cpp \
+    mainwindow_playback.cpp \
+    skyscandialog.cpp \
     joystickcontroller.cpp \
     conn_settings.cpp \
     main.cpp \
@@ -31,6 +38,18 @@ SOURCES += \
     videowidget.cpp
 
 HEADERS += \
+    mp4sampleindex.h \
+    aisettingsdialog.h \
+    manualzoomcontroller.h \
+    interfacelayoutcontroller.h \
+    telemetry/scale_z_projection.h \
+    telemetry/scale_z_linear_v1.h \
+    recordingtelemetry.h \
+    aimetadata.h \
+    telemetry/calibratedprojection.h \
+    recordingplayer.h \
+    skyscandialog.h \
+    autozoom.h \
     collapsiblegroups.h \
     joystickcontroller.h \
     UDPReceiver.h \
@@ -71,4 +90,5 @@ else: unix:!android: target.path = /opt/$${TARGET}/bin
 !isEmpty(target.path): INSTALLS += target
 
 RESOURCES += \
+    telemetry/calibration.qrc \
     img.qrc

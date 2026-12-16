@@ -29,7 +29,7 @@
    </size>
   </property>
   <property name="focusPolicy">
-   <enum>Qt::FocusPolicy::NoFocus</enum>
+   <enum>Qt::NoFocus</enum>
   </property>
   <property name="windowTitle">
    <string>Form</string>
@@ -65,16 +65,16 @@
       </size>
      </property>
      <property name="tabPosition">
-      <enum>QTabWidget::TabPosition::North</enum>
+      <enum>QTabWidget::North</enum>
      </property>
      <property name="tabShape">
-      <enum>QTabWidget::TabShape::Rounded</enum>
+      <enum>QTabWidget::Rounded</enum>
      </property>
      <property name="currentIndex">
-      <number>0</number>
+      <number>2</number>
      </property>
      <property name="elideMode">
-      <enum>Qt::TextElideMode::ElideLeft</enum>
+      <enum>Qt::ElideLeft</enum>
      </property>
      <property name="usesScrollButtons">
       <bool>true</bool>
@@ -93,7 +93,7 @@
      </property>
      <widget class="QWidget" name="tab">
       <attribute name="title">
-       <string>Page</string>
+       <string>Страница</string>
       </attribute>
       <layout class="QHBoxLayout" name="horizontalLayout_2">
        <item>
@@ -164,17 +164,17 @@
        <item>
         <widget class="QTableWidget" name="positions_table">
          <property name="selectionMode">
-          <enum>QAbstractItemView::SelectionMode::SingleSelection</enum>
+          <enum>QAbstractItemView::NoSelection</enum>
          </property>
          <property name="selectionBehavior">
-          <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+          <enum>QAbstractItemView::SelectItems</enum>
          </property>
          <property name="columnCount">
           <number>3</number>
          </property>
          <column>
           <property name="text">
-           <string>Name</string>
+           <string>Название</string>
           </property>
          </column>
          <column>
@@ -200,10 +200,10 @@
             <bool>false</bool>
            </property>
            <property name="toolTip">
-            <string>Add the current position. You can edit its name in the table.</string>
+            <string>Добавить текущее положение. Название можно изменить в таблице.</string>
            </property>
            <property name="text">
-            <string>+ Current</string>
+            <string>+ Текущее</string>
            </property>
           </widget>
          </item>
@@ -213,7 +213,7 @@
             <bool>false</bool>
            </property>
            <property name="text">
-            <string>Delete</string>
+            <string>Удалить</string>
            </property>
           </widget>
          </item>
@@ -223,7 +223,7 @@
             <bool>false</bool>
            </property>
            <property name="text">
-            <string>Go to</string>
+            <string>Перейти</string>
            </property>
           </widget>
          </item>
@@ -267,11 +267,8 @@
            <property name="value">
             <number>100</number>
            </property>
-           <property name="orientation">
-            <enum>Qt::Orientation::Horizontal</enum>
-           </property>
            <property name="tickPosition">
-            <enum>QSlider::TickPosition::NoTicks</enum>
+            <enum>QSlider::NoTicks</enum>
            </property>
           </widget>
          </item>
@@ -297,7 +294,7 @@
             </size>
            </property>
            <property name="focusPolicy">
-            <enum>Qt::FocusPolicy::NoFocus</enum>
+            <enum>Qt::NoFocus</enum>
            </property>
            <property name="decimals">
             <number>2</number>
@@ -327,9 +324,6 @@
            </item>
            <item>
             <spacer name="horizontalSpacer_8">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
              <property name="sizeHint" stdset="0">
               <size>
                <width>40</width>
@@ -347,9 +341,6 @@
            </item>
            <item>
             <spacer name="horizontalSpacer_9">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
              <property name="sizeHint" stdset="0">
               <size>
                <width>40</width>
@@ -367,32 +358,31 @@
            </item>
           </layout>
          </item>
-         <item row="2" column="1">
-          <layout class="QHBoxLayout" name="horizontalLayout_5">
-           <item>
-            <widget class="QCheckBox" name="screen_click">
-             <property name="sizePolicy">
-              <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
-               <horstretch>0</horstretch>
-               <verstretch>0</verstretch>
-              </sizepolicy>
-             </property>
-             <property name="text">
-              <string/>
-             </property>
-             <property name="checked">
-              <bool>true</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QLabel" name="label_17">
-             <property name="text">
-              <string>Screen click</string>
-             </property>
-            </widget>
-           </item>
-          </layout>
+         <item row="2" column="0" colspan="2">
+          <widget class="QCheckBox" name="click_follow">
+           <property name="toolTip">
+            <string>Follow a target by left-clicking its detection box.</string>
+           </property>
+           <property name="text">
+            <string>Click to follow</string>
+           </property>
+           <property name="checked">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item row="3" column="0" colspan="2">
+          <widget class="QCheckBox" name="disable_click_move">
+           <property name="toolTip">
+            <string>Disable left-click movement to a point on the video.</string>
+           </property>
+           <property name="text">
+            <string>Disable click movement</string>
+           </property>
+           <property name="checked">
+            <bool>false</bool>
+           </property>
+          </widget>
          </item>
          <item row="1" column="1">
           <layout class="QHBoxLayout" name="horizontalLayout">
@@ -433,7 +423,7 @@
             </size>
            </property>
            <property name="focusPolicy">
-            <enum>Qt::FocusPolicy::NoFocus</enum>
+            <enum>Qt::NoFocus</enum>
            </property>
            <property name="decimals">
             <number>2</number>

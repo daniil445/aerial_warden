@@ -89,20 +89,360 @@
           </size>
          </property>
         </widget>
-        <widget class="QGroupBox" name="right_box">
+        <widget class="QGroupBox" name="widget_cam_zoom">
          <property name="geometry">
           <rect>
-           <x>1350</x>
-           <y>160</y>
-           <width>241</width>
-           <height>711</height>
+           <x>1348</x>
+           <y>140</y>
+           <width>250</width>
+           <height>311</height>
           </rect>
          </property>
-         <property name="maximumSize">
+         <property name="sizePolicy">
+          <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+           <horstretch>0</horstretch>
+           <verstretch>0</verstretch>
+          </sizepolicy>
+         </property>
+         <property name="minimumSize">
           <size>
            <width>250</width>
-           <height>16777215</height>
+           <height>0</height>
           </size>
+         </property>
+         <property name="title">
+          <string>Cameras</string>
+         </property>
+         <property name="checkable">
+          <bool>true</bool>
+         </property>
+         <layout class="QGridLayout" name="gridLayout_4">
+          <property name="leftMargin">
+           <number>3</number>
+          </property>
+          <property name="topMargin">
+           <number>3</number>
+          </property>
+          <property name="rightMargin">
+           <number>3</number>
+          </property>
+          <property name="bottomMargin">
+           <number>3</number>
+          </property>
+          <item row="5" column="0">
+           <widget class="QLabel" name="joystick_zoom_label">
+            <property name="text">
+             <string>Joystick zoom</string>
+            </property>
+           </widget>
+          </item>
+          <item row="7" column="1">
+           <widget class="QSpinBox" name="zoom_speed_spin">
+            <property name="enabled">
+             <bool>false</bool>
+            </property>
+            <property name="toolTip">
+             <string>Continuous zoom speed: 1 = slowest, 8 = fastest</string>
+            </property>
+            <property name="minimum">
+             <number>1</number>
+            </property>
+            <property name="maximum">
+             <number>8</number>
+            </property>
+            <property name="value">
+             <number>1</number>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="1">
+           <widget class="QSlider" name="focus_slider">
+            <property name="toolTip">
+             <string>RGB: left to focus nearer, right to focus farther. Release to stop. Autofocus is disabled. Joystick: buttons 9/11.</string>
+            </property>
+            <property name="minimum">
+             <number>-1</number>
+            </property>
+            <property name="maximum">
+             <number>1</number>
+            </property>
+            <property name="value">
+             <number>0</number>
+            </property>
+            <property name="orientation">
+             <enum>Qt::Orientation::Horizontal</enum>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="0">
+           <layout class="QHBoxLayout" name="horizontalLayout_6">
+            <item>
+             <widget class="QLabel" name="focus_slider_label">
+              <property name="text">
+               <string>Focus</string>
+              </property>
+              <property name="buddy">
+               <cstring>focus_slider</cstring>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="autofocus_toggle">
+              <property name="toolTip">
+               <string>Pressed: AF enable command sent. Released: manual focus. Initial camera state has not been queried. Buttons 9/11 enable manual focus.</string>
+              </property>
+              <property name="text">
+               <string>AF</string>
+              </property>
+              <property name="checkable">
+               <bool>true</bool>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="focus_position_value">
+              <property name="minimumSize">
+               <size>
+                <width>42</width>
+                <height>0</height>
+               </size>
+              </property>
+              <property name="toolTip">
+               <string>Current RGB focus position reported by VISCA. Raw camera value, not a distance.</string>
+              </property>
+              <property name="text">
+               <string>—</string>
+              </property>
+              <property name="alignment">
+               <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item row="2" column="1">
+           <widget class="QSlider" name="zoom_slider">
+            <property name="minimum">
+             <number>1</number>
+            </property>
+            <property name="maximum">
+             <number>50</number>
+            </property>
+            <property name="pageStep">
+             <number>1</number>
+            </property>
+            <property name="orientation">
+             <enum>Qt::Orientation::Horizontal</enum>
+            </property>
+            <property name="tickPosition">
+             <enum>QSlider::TickPosition::NoTicks</enum>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="0">
+           <layout class="QHBoxLayout" name="horizontalLayout_5">
+            <item>
+             <widget class="QLabel" name="label_3">
+              <property name="text">
+               <string>Optic</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QSpinBox" name="zoom_spin">
+              <property name="suffix">
+               <string>x</string>
+              </property>
+              <property name="minimum">
+               <number>1</number>
+              </property>
+              <property name="maximum">
+               <number>50</number>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item row="0" column="1">
+           <widget class="QLabel" name="zoom_info">
+            <property name="text">
+             <string>25x</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="5" column="1">
+           <widget class="QComboBox" name="joystick_zoom_mode">
+            <property name="toolTip">
+             <string>Use buttons 5/6: step once or zoom while held. Trigger is not required.</string>
+            </property>
+            <item>
+             <property name="text">
+              <string>Step</string>
+             </property>
+            </item>
+            <item>
+             <property name="text">
+              <string>Continuous</string>
+             </property>
+            </item>
+           </widget>
+          </item>
+          <item row="7" column="0">
+           <widget class="QLabel" name="zoom_speed_label">
+            <property name="text">
+             <string>Zoom speed</string>
+            </property>
+            <property name="buddy">
+             <cstring>zoom_speed_spin</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="8" column="0">
+           <widget class="QPushButton" name="zoom_out_hold">
+            <property name="toolTip">
+             <string>Hold to zoom out at the selected speed. Release to stop.</string>
+            </property>
+            <property name="text">
+             <string>Zoom -</string>
+            </property>
+           </widget>
+          </item>
+          <item row="8" column="1">
+           <widget class="QPushButton" name="zoom_in_hold">
+            <property name="toolTip">
+             <string>Hold to zoom in at the selected speed. Release to stop.</string>
+            </property>
+            <property name="text">
+             <string>Zoom +</string>
+            </property>
+           </widget>
+          </item>
+          <item row="11" column="1">
+           <widget class="QPushButton" name="apply_focus_near_limit">
+            <property name="toolTip">
+             <string>RGB: pressed sets the autofocus near limit to approximately 200 m. Released restores the full focus range.</string>
+            </property>
+            <property name="text">
+             <string>Threshold AF</string>
+            </property>
+            <property name="checkable">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="11" column="0">
+           <widget class="QPushButton" name="ir_cut_toggle">
+            <property name="toolTip">
+             <string>RGB: pressed means IR-cut filter OFF (night), released means ON (day). Shows the command sent; the filter position is not queried.</string>
+            </property>
+            <property name="text">
+             <string>Anti-fog: ?</string>
+            </property>
+            <property name="checkable">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+        <widget class="QGroupBox" name="distance">
+         <property name="geometry">
+          <rect>
+           <x>1348</x>
+           <y>475</y>
+           <width>250</width>
+           <height>67</height>
+          </rect>
+         </property>
+         <property name="sizePolicy">
+          <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+           <horstretch>0</horstretch>
+           <verstretch>0</verstretch>
+          </sizepolicy>
+         </property>
+         <property name="minimumSize">
+          <size>
+           <width>250</width>
+           <height>0</height>
+          </size>
+         </property>
+         <property name="title">
+          <string>RangeFinder</string>
+         </property>
+         <property name="checkable">
+          <bool>true</bool>
+         </property>
+         <layout class="QHBoxLayout" name="horizontalLayout">
+          <item>
+           <widget class="QPushButton" name="btn_dist">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+            <property name="text">
+             <string>calculate distance</string>
+            </property>
+            <property name="checkable">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QComboBox" name="dist_freq">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+            <item>
+             <property name="text">
+              <string>Once</string>
+             </property>
+            </item>
+            <item>
+             <property name="text">
+              <string>0.3 Hz</string>
+             </property>
+            </item>
+            <item>
+             <property name="text">
+              <string>0.5 Hz</string>
+             </property>
+            </item>
+            <item>
+             <property name="text">
+              <string>1 Hz</string>
+             </property>
+            </item>
+            <item>
+             <property name="text">
+              <string>5 Hz</string>
+             </property>
+            </item>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+        <widget class="QGroupBox" name="control_box">
+         <property name="geometry">
+          <rect>
+           <x>1348</x>
+           <y>554</y>
+           <width>250</width>
+           <height>281</height>
+          </rect>
+         </property>
+         <property name="sizePolicy">
+          <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+           <horstretch>0</horstretch>
+           <verstretch>0</verstretch>
+          </sizepolicy>
          </property>
          <property name="title">
           <string>Controls</string>
@@ -110,396 +450,24 @@
          <property name="checkable">
           <bool>true</bool>
          </property>
-         <layout class="QVBoxLayout" name="verticalLayout">
-          <property name="leftMargin">
-           <number>0</number>
-          </property>
-          <property name="topMargin">
-           <number>0</number>
-          </property>
-          <property name="rightMargin">
-           <number>0</number>
-          </property>
-          <property name="bottomMargin">
-           <number>0</number>
-          </property>
+         <layout class="QVBoxLayout" name="verticalLayout_7">
           <item>
-           <widget class="QPushButton" name="swap_cameras">
-            <property name="toolTip">
-             <string>Swap the large and small video views. Controls apply to the camera in the large view.</string>
+           <widget class="motion_controller" name="controls" native="true">
+            <property name="minimumSize">
+             <size>
+              <width>250</width>
+              <height>225</height>
+             </size>
             </property>
-            <property name="text">
-             <string>Swap cameras</string>
+            <property name="maximumSize">
+             <size>
+              <width>250</width>
+              <height>225</height>
+             </size>
             </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QGroupBox" name="widget_cam_zoom">
-            <property name="sizePolicy">
-             <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-              <horstretch>0</horstretch>
-              <verstretch>0</verstretch>
-             </sizepolicy>
+            <property name="focusPolicy">
+             <enum>Qt::FocusPolicy::NoFocus</enum>
             </property>
-            <property name="title">
-             <string>Camera</string>
-            </property>
-            <property name="checkable">
-             <bool>true</bool>
-            </property>
-            <layout class="QGridLayout" name="gridLayout_4">
-             <property name="leftMargin">
-              <number>3</number>
-             </property>
-             <property name="topMargin">
-              <number>3</number>
-             </property>
-             <property name="rightMargin">
-              <number>3</number>
-             </property>
-             <property name="bottomMargin">
-              <number>3</number>
-             </property>
-             <item row="5" column="0">
-              <widget class="QLabel" name="joystick_zoom_label">
-               <property name="text">
-                <string>Joystick zoom</string>
-               </property>
-              </widget>
-             </item>
-             <item row="7" column="1">
-              <widget class="QSpinBox" name="zoom_speed_spin">
-               <property name="enabled">
-                <bool>false</bool>
-               </property>
-               <property name="toolTip">
-                <string>Continuous joystick zoom speed: 1 = slowest, 8 = fastest</string>
-               </property>
-               <property name="minimum">
-                <number>1</number>
-               </property>
-               <property name="maximum">
-                <number>8</number>
-               </property>
-               <property name="value">
-                <number>1</number>
-               </property>
-              </widget>
-             </item>
-             <item row="3" column="1">
-              <widget class="QSlider" name="focus_slider">
-               <property name="toolTip">
-                <string>RGB: left to focus nearer, right to focus farther. Release to stop. Autofocus is disabled. Joystick: buttons 9/11.</string>
-               </property>
-               <property name="minimum">
-                <number>-1</number>
-               </property>
-               <property name="maximum">
-                <number>1</number>
-               </property>
-               <property name="value">
-                <number>0</number>
-               </property>
-               <property name="orientation">
-                <enum>Qt::Orientation::Horizontal</enum>
-               </property>
-              </widget>
-             </item>
-             <item row="3" column="0">
-              <layout class="QHBoxLayout" name="horizontalLayout_6">
-               <item>
-                <widget class="QLabel" name="focus_slider_label">
-                 <property name="text">
-                  <string>Focus</string>
-                 </property>
-                 <property name="buddy">
-                  <cstring>focus_slider</cstring>
-                 </property>
-                </widget>
-               </item>
-               <item>
-                <widget class="QPushButton" name="autofocus_toggle">
-                 <property name="toolTip">
-                  <string>Pressed: AF enable command sent. Released: manual focus. Initial camera state has not been queried. Buttons 9/11 enable manual focus.</string>
-                 </property>
-                 <property name="text">
-                  <string>AF</string>
-                 </property>
-                 <property name="checkable">
-                  <bool>true</bool>
-                 </property>
-                </widget>
-               </item>
-               <item>
-                <widget class="QLabel" name="focus_position_value">
-                 <property name="minimumSize">
-                  <size>
-                   <width>42</width>
-                   <height>0</height>
-                  </size>
-                 </property>
-                 <property name="toolTip">
-                  <string>Current RGB focus position reported by VISCA. Raw camera value, not a distance.</string>
-                 </property>
-                 <property name="text">
-                  <string>—</string>
-                 </property>
-                 <property name="alignment">
-                  <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
-                 </property>
-                </widget>
-               </item>
-              </layout>
-             </item>
-             <item row="2" column="1">
-              <widget class="QSlider" name="zoom_slider">
-               <property name="minimum">
-                <number>1</number>
-               </property>
-               <property name="maximum">
-                <number>50</number>
-               </property>
-               <property name="pageStep">
-                <number>1</number>
-               </property>
-               <property name="orientation">
-                <enum>Qt::Orientation::Horizontal</enum>
-               </property>
-               <property name="tickPosition">
-                <enum>QSlider::TickPosition::NoTicks</enum>
-               </property>
-              </widget>
-             </item>
-             <item row="10" column="1">
-              <widget class="QComboBox" name="focus_near_limit">
-               <property name="toolTip">
-                <string>Approximate AF near limit from the camera table. Applies in automatic and semi-automatic modes.</string>
-               </property>
-               <item>
-                <property name="text">
-                 <string>3</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>5</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>10</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>20</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>30</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>50</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>100</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>200</string>
-                </property>
-               </item>
-              </widget>
-             </item>
-             <item row="2" column="0">
-              <layout class="QHBoxLayout" name="horizontalLayout_5">
-               <item>
-                <widget class="QLabel" name="label_3">
-                 <property name="text">
-                  <string>Optic</string>
-                 </property>
-                </widget>
-               </item>
-               <item>
-                <widget class="QSpinBox" name="zoom_spin">
-                 <property name="suffix">
-                  <string>x</string>
-                 </property>
-                 <property name="minimum">
-                  <number>1</number>
-                 </property>
-                 <property name="maximum">
-                  <number>50</number>
-                 </property>
-                </widget>
-               </item>
-              </layout>
-             </item>
-             <item row="0" column="1">
-              <widget class="QLabel" name="zoom_info">
-               <property name="text">
-                <string>25x</string>
-               </property>
-               <property name="alignment">
-                <set>Qt::AlignmentFlag::AlignCenter</set>
-               </property>
-              </widget>
-             </item>
-             <item row="5" column="1">
-              <widget class="QComboBox" name="joystick_zoom_mode">
-               <property name="toolTip">
-                <string>Hold trigger 1 and use buttons 5/6: step once or zoom while held</string>
-               </property>
-               <item>
-                <property name="text">
-                 <string>Step</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>Continuous</string>
-                </property>
-               </item>
-              </widget>
-             </item>
-             <item row="11" column="0">
-              <widget class="QPushButton" name="apply_focus_near_limit">
-               <property name="toolTip">
-                <string>Apply the selected RGB autofocus near limit</string>
-               </property>
-               <property name="text">
-                <string>Threshold AF</string>
-               </property>
-              </widget>
-             </item>
-             <item row="10" column="0">
-              <widget class="QLabel" name="focus_near_limit_label">
-               <property name="text">
-                <string>Near RGB threshold, m (≈)</string>
-               </property>
-               <property name="buddy">
-                <cstring>focus_near_limit</cstring>
-               </property>
-              </widget>
-             </item>
-             <item row="7" column="0">
-              <widget class="QLabel" name="zoom_speed_label">
-               <property name="text">
-                <string>Zoom speed</string>
-               </property>
-               <property name="buddy">
-                <cstring>zoom_speed_spin</cstring>
-               </property>
-              </widget>
-             </item>
-             <item row="9" column="0">
-              <widget class="QPushButton" name="ir_cut_toggle">
-               <property name="toolTip">
-                <string>RGB: pressed means IR-cut filter ON (day), released means OFF (night). Shows the command sent; the filter position is not queried.</string>
-               </property>
-               <property name="text">
-                <string>IR-cut filter: ?</string>
-               </property>
-               <property name="checkable">
-                <bool>true</bool>
-               </property>
-              </widget>
-             </item>
-            </layout>
-           </widget>
-          </item>
-          <item>
-           <widget class="QGroupBox" name="groupBox_2">
-            <property name="title">
-             <string>RangeFinder</string>
-            </property>
-            <property name="checkable">
-             <bool>true</bool>
-            </property>
-            <layout class="QFormLayout" name="formLayout">
-             <item row="0" column="0">
-              <widget class="QPushButton" name="btn_dist">
-               <property name="text">
-                <string>calculate distance</string>
-               </property>
-               <property name="checkable">
-                <bool>true</bool>
-               </property>
-              </widget>
-             </item>
-             <item row="0" column="1">
-              <widget class="QComboBox" name="dist_freq">
-               <property name="sizePolicy">
-                <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
-                 <horstretch>0</horstretch>
-                 <verstretch>0</verstretch>
-                </sizepolicy>
-               </property>
-               <item>
-                <property name="text">
-                 <string>Once</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>0.3 Hz</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>0.5 Hz</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>1 Hz</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>5 Hz</string>
-                </property>
-               </item>
-              </widget>
-             </item>
-            </layout>
-           </widget>
-          </item>
-          <item>
-           <widget class="QGroupBox" name="groupBox_4">
-            <property name="title">
-             <string>Controls</string>
-            </property>
-            <property name="checkable">
-             <bool>true</bool>
-            </property>
-            <layout class="QVBoxLayout" name="verticalLayout_7">
-             <item>
-              <widget class="motion_controller" name="controls" native="true">
-               <property name="minimumSize">
-                <size>
-                 <width>235</width>
-                 <height>225</height>
-                </size>
-               </property>
-               <property name="maximumSize">
-                <size>
-                 <width>235</width>
-                 <height>225</height>
-                </size>
-               </property>
-               <property name="focusPolicy">
-                <enum>Qt::FocusPolicy::NoFocus</enum>
-               </property>
-              </widget>
-             </item>
-            </layout>
            </widget>
           </item>
          </layout>
@@ -612,31 +580,7 @@
            </widget>
           </item>
           <item>
-           <widget class="QTabWidget" name="tabWidget">
-            <property name="currentIndex">
-             <number>1</number>
-            </property>
-            <widget class="QWidget" name="tab">
-             <attribute name="title">
-              <string>Identificated</string>
-             </attribute>
-             <layout class="QVBoxLayout" name="verticalLayout_2">
-              <item>
-               <widget class="QListWidget" name="obj_list"/>
-              </item>
-             </layout>
-            </widget>
-            <widget class="QWidget" name="tab_2">
-             <attribute name="title">
-              <string>Detected</string>
-             </attribute>
-             <layout class="QVBoxLayout" name="verticalLayout_3">
-              <item>
-               <widget class="QListWidget" name="obj_list_move"/>
-              </item>
-             </layout>
-            </widget>
-           </widget>
+           <widget class="QListWidget" name="obj_list"/>
           </item>
           <item>
            <widget class="QGroupBox" name="groupBox_5">
@@ -674,7 +618,7 @@
                   <string> f</string>
                  </property>
                  <property name="minimum">
-                  <number>1</number>
+                  <number>5</number>
                  </property>
                  <property name="maximum">
                   <number>10</number>
@@ -688,15 +632,73 @@
                  </property>
                 </widget>
                </item>
+               <item row="2" column="0">
+                <widget class="QLabel" name="auto_zoom_min_label">
+                 <property name="text">
+                  <string>Min target width, %</string>
+                 </property>
+                 <property name="buddy">
+                  <cstring>auto_zoom_min_percent</cstring>
+                 </property>
+                </widget>
+               </item>
+               <item row="2" column="1">
+                <widget class="QSpinBox" name="auto_zoom_min_percent">
+                 <property name="keyboardTracking">
+                  <bool>false</bool>
+                 </property>
+                 <property name="suffix">
+                  <string> %</string>
+                 </property>
+                 <property name="minimum">
+                  <number>1</number>
+                 </property>
+                 <property name="maximum">
+                  <number>100</number>
+                 </property>
+                 <property name="value">
+                  <number>18</number>
+                 </property>
+                </widget>
+               </item>
+               <item row="3" column="0">
+                <widget class="QLabel" name="auto_zoom_max_label">
+                 <property name="text">
+                  <string>Max target width, %</string>
+                 </property>
+                 <property name="buddy">
+                  <cstring>auto_zoom_max_percent</cstring>
+                 </property>
+                </widget>
+               </item>
+               <item row="3" column="1">
+                <widget class="QSpinBox" name="auto_zoom_max_percent">
+                 <property name="keyboardTracking">
+                  <bool>false</bool>
+                 </property>
+                 <property name="suffix">
+                  <string> %</string>
+                 </property>
+                 <property name="minimum">
+                  <number>1</number>
+                 </property>
+                 <property name="maximum">
+                  <number>100</number>
+                 </property>
+                 <property name="value">
+                  <number>22</number>
+                 </property>
+                </widget>
+               </item>
               </layout>
              </item>
              <item>
               <widget class="QPushButton" name="btn_search">
-               <property name="text">
-                <string>search objects</string>
+               <property name="enabled">
+                <bool>false</bool>
                </property>
-               <property name="checkable">
-                <bool>true</bool>
+               <property name="text">
+                <string>Sky scan…</string>
                </property>
               </widget>
              </item>
@@ -945,7 +947,7 @@
      <x>0</x>
      <y>0</y>
      <width>1600</width>
-     <height>22</height>
+     <height>21</height>
     </rect>
    </property>
    <widget class="QMenu" name="menuMenu">
@@ -954,6 +956,7 @@
     </property>
     <addaction name="actionSettings"/>
     <addaction name="actionInterfaceSettings"/>
+    <addaction name="actionAISettings"/>
     <addaction name="actionInitialize_rotator"/>
    </widget>
    <addaction name="menuMenu"/>
@@ -961,6 +964,11 @@
   <action name="actionInterfaceSettings">
    <property name="text">
     <string>Interface settings</string>
+   </property>
+  </action>
+  <action name="actionAISettings">
+   <property name="text">
+    <string>AI settings</string>
    </property>
   </action>
   <action name="actionSettings">

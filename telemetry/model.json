@@ -1,0 +1,133 @@
+{
+  "family": "linear",
+  "endpoint_scales": [
+    [
+      0.15565480157286238,
+      0.824766704644588
+    ],
+    [
+      0.10982022567888212,
+      0.5628720788627916
+    ]
+  ],
+  "zoom_endpoints": [
+    1,
+    50
+  ],
+  "training_zooms": [
+    10,
+    20,
+    35,
+    45
+  ],
+  "training_videos": [
+    "z_10_speed_3_rgb",
+    "z_10_speed_4_rgb",
+    "z_10_speed_5_rgb",
+    "z_20_speed_3_rgb",
+    "z_20_speed_4_rgb",
+    "z_20_speed_5_rgb",
+    "z_35_speed_1_rgb",
+    "z_35_speed_2_rgb",
+    "z_35_speed_3_rgb",
+    "z_35_speed_4_rgb",
+    "z_45_speed_2_rgb",
+    "zoom_10_rgb",
+    "zoom_20_mid_rgb",
+    "zoom_20_rgb"
+  ],
+  "training_observations": {
+    "z_10_speed_3_rgb": 284,
+    "z_10_speed_4_rgb": 270,
+    "z_10_speed_5_rgb": 252,
+    "zoom_10_rgb": 289,
+    "z_20_speed_3_rgb": 296,
+    "z_20_speed_4_rgb": 287,
+    "z_20_speed_5_rgb": 263,
+    "zoom_20_mid_rgb": 294,
+    "zoom_20_rgb": 169,
+    "z_35_speed_1_rgb": 280,
+    "z_35_speed_2_rgb": 243,
+    "z_35_speed_3_rgb": 295,
+    "z_35_speed_4_rgb": 297,
+    "z_45_speed_2_rgb": 299
+  },
+  "solver": [
+    {
+      "success": true,
+      "cost": 6175.996043514872,
+      "iterations": 0,
+      "at_bound": false
+    },
+    {
+      "success": true,
+      "cost": 2944.0317652755016,
+      "iterations": 0,
+      "at_bound": false
+    }
+  ],
+  "weighting": "equal zoom, then equal video, then equal visible observation",
+  "intercept_displacement": 0.0,
+  "schema_version": 1,
+  "model_type": "telemetry_first_bbox_scale_z_linear",
+  "inference": {
+    "algorithm": "interpolated",
+    "smoothing": "none",
+    "tilt_sign": -1.0,
+    "telemetry_offset_frames": 0,
+    "reference": "first_bbox",
+    "bbox_format": "xywh",
+    "angle_units": "degrees",
+    "input_angles": "raw st.ang[0], st.ang[1]",
+    "constant_zoom_only": true,
+    "nominal_zoom_round_tolerance": 0.05
+  },
+  "training": {
+    "dataset": "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut",
+    "frame_range": [
+      0,
+      300
+    ],
+    "evaluation": "training_only; see separate leave-zoom-out results for independent tests",
+    "input_sha256": {
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_10_speed_3.telemetry.json": "69c72c69f8e2e5099692049fc2e6ae7269b6a7dd5a5ef9ba7b12e8d68c6b86b0",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_10_speed_3_rgb_sam2_annotations.json": "7379c099b4b12e25b696be8a50c2bb0c9dc584db07f2e569d4ff0fe1fc8a0b48",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_10_speed_4.telemetry.json": "f00781049207ab4a5d5b43df7e5a7c5ab0441789b8689b11f5010ea23fe8a8ea",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_10_speed_4_rgb_sam2_annotations.json": "8ebab0272e52452e6595a22da7e7367afe2b99431877b2fb1be90059253c8512",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_10_speed_5.telemetry.json": "2856b431cee59e5272925bc4d123f8b87ac1bdcf9297133cdd83e50713ce00e1",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_10_speed_5_rgb_sam2_annotations.json": "9c3d48ee87843640e33eb0ca2a2ab3e7b33e0cee00b7d45ce88f5dd0c09d9af6",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_20_speed_3.telemetry.json": "46400791155cf68b1557964443d2b5fafedc1ad18636bc8a83823e88bb4a2051",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_20_speed_3_rgb_sam2_annotations.json": "c8d6b7331b083b0cdb9acc2e7a79e42b954e3359c179a024f3d78b817d18bd4d",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_20_speed_4.telemetry.json": "a3021ad69794e4a78a6dce55119bc993953f8ba91d71171e5fc278ce61432345",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_20_speed_4_rgb_sam2_annotations.json": "cc3e4ffdebbed4d7c1ffd9feafb5cbc1059023d7729196b894215d4936a10557",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_20_speed_5.telemetry.json": "da03e7ce61c0254cda6bd12d816ea5e64530fe188911c7effa4d54ce836e26cb",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_20_speed_5_rgb_sam2_annotations.json": "27751b77d38664320a582354f0cff3f5b5904a6876ee19a1acfb3f1743cecab3",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_35_speed_1.telemetry.json": "69684b75a14e48c73cf3fa907942e7669ae219a0b15f85df6983d4de0fcf9c36",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_35_speed_1_rgb_sam2_annotations.json": "24e4d48b9b0213002ccf0019019aa3d8f8d752e40ccc53dc66792a239d39cfb8",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_35_speed_2.telemetry.json": "7294a6e3071ef227fa0a63d82969eff5e45bf7ea63f6fafaae7b77b4658f6f17",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_35_speed_2_rgb_sam2_annotations.json": "949d72b8bdeaf9cc67130e7da0710c0591bc774854c8840209281be1b968e78e",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_35_speed_3.telemetry.json": "f64c8235702ca8767329a3729c968e25c5992dcee9e7d0af8c35c810eec12c51",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_35_speed_3_rgb_sam2_annotations.json": "5643d1ae155d75765ee8a86e16c5e61579a9162f050eb0a9bb9afd524e5a125b",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_35_speed_4.telemetry.json": "6039ceea000cd4a6ac3e304f85ac6b65e80b21bd5f6a6e443f86e8d3c83c5f81",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_35_speed_4_rgb_sam2_annotations.json": "3adf712c866c2cf3e968f1c56133b9e02544a923f1eb290803543ff9ab2377c4",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_45_speed_2.telemetry.json": "876e9a56a4d06b34333c8d1424eca9e02b5a5a63f2168a0125e338eb480e2516",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\z_45_speed_2_rgb_sam2_annotations.json": "da962933a804930565f2e8e3c9f72d1f373763cf62ec2c3297006ddf93fe7fe9",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\zoom_10.telemetry.json": "2904e49a7db4007e48d9525fe981b2d762d6c825fa9361041c737f6dd5ff713a",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\zoom_10_rgb_sam2_annotations.json": "64ecae71d252e4ee5a1d92aad80036cd08a58d4972421592b1104de2a8c74480",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\zoom_20.telemetry.json": "91a2fcb0116b013fa14f7bf0bb625cbe46d8b4d7b63c7958639cbc44d4964818",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\zoom_20_rgb_sam2_annotations.json": "fe560f47d7aa18d2218af2f1016a1d4a2b65c31156fff6e714b4391775aa67eb",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\zoom_20_mid.telemetry.json": "d6c576f25cc55f1a657c653a7596dcfabaf128debadc18940de4b07d8ab0343c",
+      "C:\\Users\\dashu\\PycharmProjects\\MDT-BENCH\\data_synth_unified\\static_plane_cut\\zoom_20_mid_rgb_sam2_annotations.json": "60f07084a5bba3312466ba2ebab7a81cf049753e441a2820dc62fe8d4cba9d3b"
+    }
+  },
+  "linear_coefficients": {
+    "x": {
+      "a": 0.013655344960647462,
+      "b": 0.1419994566122149
+    },
+    "y": {
+      "a": 0.009245956187426723,
+      "b": 0.1005742694914554
+    }
+  }
+}

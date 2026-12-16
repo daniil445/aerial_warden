@@ -4,6 +4,7 @@
 #include <QElapsedTimer>
 #include <QVector2D>
 #include <QDebug>
+#include "telemetry/calibratedprojection.h"
 // -------------------------------------------------------------------------------- Lists
 inline void getTimeNs(int id)
 {
@@ -47,7 +48,7 @@ inline const QVector<double> HFOV_RGB ={   64.50,37.13,26.40,20.74,17.05, //5
                                            3.15,3.11,2.96,2.88,2.81,   //35
                                            2.72,2.71,2.65,2.51,2.47,
                                            2.37,2.33,2.31,2.20,2.2,    //45
-                                           2.14,2.08,2.02,1.98,1.92};
+                                           2.14,2.08,2.02,1.98,2.16};
 
 inline const QVector<double> VFOV_RGB ={   38.36,21.94,15.54,12.04,9.88,
                                            8.34,7.48,6.44,5.7,5.24,
@@ -72,53 +73,61 @@ inline const QVector<double> VFOV_IR ={ 21.00, 11.72, 8.24, 6.42, 5.44, 4.64};
 inline QStringList obj_name= {"Plane","Bird","Drone","Human","Car"};
 inline QVariantList obj_perfect_size= {78,114,26,36,56};
 
-inline double hfov_converter(double val)
-{
-    const double oldRad = val * M_PI / 180.0;
-    const double newRad = 2.0 * std::atan(0.85793 * std::tan(oldRad / 2.0));
-
-    return newRad * 180.0 / M_PI;
+// RGB uses scale_z_linear_v1's reference-box projection and its inverse.
+// The model is calibrated for RGB only; IR retains its own calibration.
+inline QPointF cameraFieldOfView(int zoom,const QSize &source,bool rgb) {
+    if (source.isEmpty()) return {};
+    if (rgb) {
+        const auto edge=phase_final::calibrated_pixel_to_offset(calibrated_projection::model(),zoom,
+            source.width(),source.height(),source.width(),0);
+        return {2*edge[0],2*edge[1]};
+    }
+    const int index=qBound(1,zoom,6)-1;
+    return {HFOV_IR[index],VFOV_IR[index]};
 }
-
-inline QPoint globalToLocal( const QVector2D& camera_angle, const QPointF& target_angle, const int& zoom, const QSize& size, const bool type)
+inline QPoint globalToLocal( const QVector2D& camera_angle, const QPointF& target_angle, const int& zoom, const QSize& size, const bool type, const QSize &sourceSize=QSize())
 {
+    if (size.isEmpty()) return {};
+    const int index = qBound(1, zoom, int(type ? HFOV_RGB.size() : HFOV_IR.size())) - 1;
     double dAz = target_angle.x() - camera_angle.x();
     double dEl = target_angle.y() - camera_angle.y();
-    while (dAz > 180.0) dAz -= 360.0;
-    while (dAz < -180.0) dAz += 360.0;
-    double temp_h;
-    double temp_v;
-    if(type){
-        temp_h= hfov_converter(HFOV_RGB[zoom-1]);
-        temp_v= hfov_converter(VFOV_RGB[zoom-1]);
-    }else{
-        temp_h=HFOV_IR[zoom-1];
-        temp_v=VFOV_IR[zoom-1];
+    if (!std::isfinite(dAz) || !std::isfinite(dEl)) return QPoint(-1000000,-1000000);
+    dAz=std::remainder(dAz,360.0);
+    if (type) {
+        const QSize source=sourceSize.isEmpty() ? size : sourceSize;
+        const auto pixel=phase_final::calibrated_offset_to_pixel(calibrated_projection::model(),zoom,
+            source.width(),source.height(),dAz,dEl);
+        const double px=pixel[0]*size.width()/source.width();
+        const double py=pixel[1]*size.height()/source.height();
+        return QPoint(qRound(qBound(-1000000.0, px, 1000000.0)),
+                      qRound(qBound(-1000000.0, py, 1000000.0)));
     }
+    const double temp_h = HFOV_IR[index];
+    const double temp_v = VFOV_IR[index];
     double nx = tan(qDegreesToRadians(dAz)) / tan(qDegreesToRadians(temp_h/2.0));
     double ny = tan(qDegreesToRadians(dEl)) / tan(qDegreesToRadians(temp_v/2.0));
 //    double nx = dAz / HFOV[zoom-1] / 2.0;
 //    double ny = dEl / VFOV[zoom-1] / 2.0;
-    constexpr double kx = -0.04;
-    nx = nx - kx * nx * (1.0 - nx * nx);
     int px = qRound(size.width ()*0.5 + nx*size.width ()*0.5);
     int py = qRound(size.height()*0.5 - ny*size.height()*0.5);
     return QPoint(px, py);
 }
 
-inline QPointF localToGlobal( const QVector2D& camera_angle, const QPoint& pixel, const int& zoom, const QSize& size, const bool type)
+inline QPointF localToGlobal( const QVector2D& camera_angle, const QPoint& pixel, const int& zoom, const QSize& size, const bool type, const QSize &sourceSize=QSize())
 {
+    if (size.isEmpty()) return QPointF(camera_angle.x(), camera_angle.y());
+    const int index = qBound(1, zoom, int(type ? HFOV_RGB.size() : HFOV_IR.size())) - 1;
     double nx =(pixel.x() - size.width()*0.5) /(size.width()*0.5);
     double ny =(size.height()*0.5 - pixel.y()) /(size.height()*0.5);
-    double temp_h;
-    double temp_v;
-    if(type){
-        temp_h= hfov_converter(HFOV_RGB[zoom-1]);
-        temp_v= hfov_converter(VFOV_RGB[zoom-1]);
-    }else{
-        temp_h=HFOV_IR[zoom-1];
-        temp_v=VFOV_IR[zoom-1];
+    if (type) {
+        const QSize source=sourceSize.isEmpty() ? size : sourceSize;
+        const auto offset=phase_final::calibrated_pixel_to_offset(calibrated_projection::model(),zoom,
+            source.width(),source.height(),double(pixel.x())*source.width()/size.width(),double(pixel.y())*source.height()/size.height());
+        const double az=camera_angle.x()+offset[0], el=camera_angle.y()+offset[1];
+        return QPointF(std::fmod(std::fmod(az, 360.0) + 360.0, 360.0), el);
     }
+    const double temp_h = HFOV_IR[index];
+    const double temp_v = VFOV_IR[index];
     double dAz = qRadiansToDegrees( atan(nx * tan(qDegreesToRadians(temp_h/2.0))));
     double dEl = qRadiansToDegrees( atan(ny * tan(qDegreesToRadians(temp_v/2.0))));
 //    double dAz =nx * HFOV[zoom-1]/2.0;
@@ -133,7 +142,7 @@ inline QPointF localToGlobal( const QVector2D& camera_angle, const QPoint& pixel
 
 struct Detection
 {
-    int classname;
+    int classname = -1;
     int id = -1;
     int old = 0;
     double prec = 0.0;
@@ -141,11 +150,11 @@ struct Detection
     QString get_name(){
         QStringList temp= {"Plane","Bird","Drone","Human","Car"};
         QString name="move "+QString::number(id);
-        if(classname!=-1) name=temp[classname]+" "+QString::number(id);
+        if(classname>=0 && classname<temp.size()) name=temp.value(classname)+" "+QString::number(id);
         return name;
     }
     QPoint get_center()const {
-        return box.center();
+        return QPoint(box.x()+box.width()/2,box.y()+box.height()/2);
     }
     QPointF display_coef;
     QPoint get_local_center(){
