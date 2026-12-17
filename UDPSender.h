@@ -16,6 +16,7 @@ class CommandSender : public QObject
     Q_OBJECT
 public:
     void setPlaybackBlocked(bool blocked) { m_playbackBlocked = blocked; }
+    bool isPlaybackBlocked() const { return m_playbackBlocked; }
     QString main_ip;
     int main_port = 0;
     CommandSender(QObject* parent = nullptr)

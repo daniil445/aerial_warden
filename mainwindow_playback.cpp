@@ -135,7 +135,6 @@ void MainWindow::loadRecording(const QString &file)
         sender->setPlaybackBlocked(true);
         UDP_receiver->setPlaybackBlocked(true);
         m_playbackMode = true;
-        m_aiPresetRetryTimer.stop();
         if (m_interfaceLayout) m_interfaceLayout->setEditing(false);
         rtcp_receiver_RGB->stop(); rtcp_receiver_IR->stop();
         rtcp_receiver_RGB->wait(); rtcp_receiver_IR->wait();
@@ -159,7 +158,11 @@ void MainWindow::loadRecording(const QString &file)
 
 void MainWindow::setPlaybackUi(bool enabled)
 {
+    m_aiPresetIndicator->setVisible(!enabled);
     if (enabled) {
+        m_aiPresetRetryTimer.stop();
+        m_requestedAiPreset.clear();
+        setAiPresetStatus(tr("Offline"), tr("Connect to the server before applying a preset."));
         // Disable interactive leaves, retaining panel layout and telemetry labels.
         for (auto *widget : centralWidget()->findChildren<QWidget *>()) {
             if (!(qobject_cast<QAbstractButton *>(widget) || qobject_cast<QAbstractSpinBox *>(widget)

@@ -11,16 +11,19 @@ class AISettingsDialog : public QDialog
 public:
     explicit AISettingsDialog(QWidget *parent = nullptr);
 
-    static QString capturePreset();
-    static QString balancedPreset();
+    static bool isValidPreset(const QString &id);
     QString preset() const;
-    bool setPreset(const QString &filename);
+    QString presetDescription() const;
+    bool setPreset(const QString &id);
     void setStatus(const QString &text);
+    void toggleClouds();
+    void toggleSize();
 
 signals:
-    void presetApplied(const QString &filename);
+    void presetRequested(const QString &id);
 
 private:
-    QComboBox *m_presets;
+    QComboBox *m_clouds;
+    QComboBox *m_size;
     QLabel *m_status;
 };

@@ -109,10 +109,12 @@ private:
     QMap<QAction *, bool> m_playbackActionStates;
     SkyScanDialog *m_skyScanDialog = nullptr;
     AISettingsDialog *m_aiSettingsDialog = nullptr;
+    QLabel *m_aiPresetIndicator = nullptr;
     QString m_requestedAiPreset;
     QTimer m_aiPresetRetryTimer;
     QElapsedTimer m_aiPresetRequestAge;
-    void requestAiPreset(const QString &filename);
+    void requestAiPreset(const QString &id);
+    void setAiPresetStatus(const QString &state, const QString &detail);
     void updateAiPresetStatus(const QJsonObject &packet);
     void updateFollowingStatus(const QJsonObject &packet);
     bool m_haveFollowingTelemetry = false;

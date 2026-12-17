@@ -27,6 +27,7 @@
 #include <QDir>
 #include <QPointer>
 #include <QSettings>
+#include <QShortcut>
 #include <QThread>
 #include <QSignalBlocker>
 #include <QTimer>
@@ -256,24 +257,38 @@ MainWindow::MainWindow(QWidget *parent)
 
     sender = new CommandSender(this);
     m_aiSettingsDialog = new AISettingsDialog(this);
+    const QSettings aiSettings("config.ini", QSettings::IniFormat);
+    m_aiSettingsDialog->setPreset(aiSettings.value("ai/preset").toString());
+    m_aiPresetIndicator = new QLabel(this);
+    m_aiPresetIndicator->setObjectName("ai_active_preset");
+    statusBar()->addPermanentWidget(m_aiPresetIndicator);
+    setAiPresetStatus(tr("Selected"), tr("Preset changes are sent automatically when connected."));
+
+    const auto addPresetShortcut = [this](QWidget *window, Qt::Key key,
+                                          void (AISettingsDialog::*toggle)()) {
+        auto *shortcut = new QShortcut(QKeySequence(key), window);
+        shortcut->setAutoRepeat(false);
+        connect(shortcut, &QShortcut::activated, this, [this, toggle]() {
+            if (!m_playbackMode && !m_shutdownStarted) (m_aiSettingsDialog->*toggle)();
+        });
+    };
+    for (auto *window : {static_cast<QWidget *>(this), static_cast<QWidget *>(m_aiSettingsDialog)}) {
+        addPresetShortcut(window, Qt::Key_F1, &AISettingsDialog::toggleClouds);
+        addPresetShortcut(window, Qt::Key_F2, &AISettingsDialog::toggleSize);
+    }
     connect(ui->actionAISettings, &QAction::triggered, this, [this]() {
         if (m_playbackMode || m_shutdownStarted) return;
-        QSettings settings("config.ini", QSettings::IniFormat);
-        if (!m_aiSettingsDialog->setPreset(settings.value("ai/preset").toString()))
-            m_aiSettingsDialog->setPreset(AISettingsDialog::balancedPreset());
         m_aiSettingsDialog->show();
         m_aiSettingsDialog->raise();
         m_aiSettingsDialog->activateWindow();
     });
-    connect(m_aiSettingsDialog, &AISettingsDialog::presetApplied, this, [this](const QString &preset) {
-        requestAiPreset(preset);
-    });
+    connect(m_aiSettingsDialog, &AISettingsDialog::presetRequested, this, &MainWindow::requestAiPreset);
     m_aiPresetRetryTimer.setInterval(1000);
     connect(&m_aiPresetRetryTimer, &QTimer::timeout, this, [this]() {
         if (m_shutdownStarted || m_playbackMode) { m_aiPresetRetryTimer.stop(); return; }
         if (m_aiPresetRequestAge.elapsed() >= 15000) {
             m_aiPresetRetryTimer.stop();
-            m_aiSettingsDialog->setStatus(tr("No confirmation from both cameras. Check the server connection and preset support."));
+            setAiPresetStatus(tr("Unconfirmed"), tr("No confirmation from both cameras. Check the server connection and preset support."));
             return;
         }
         sender->sendUserUpdate(QJsonObject{{"ai", QJsonObject{{"preset", m_requestedAiPreset}}}});
@@ -952,23 +967,27 @@ void MainWindow::updateFollowingStatus(const QJsonObject &packet)
     ui->btn_follow->setEnabled(enabled || canStart);
 }
 
-void MainWindow::requestAiPreset(const QString &filename)
+void MainWindow::setAiPresetStatus(const QString &state, const QString &detail)
 {
-    if (m_shutdownStarted || m_playbackMode) return;
-    if (main_ip.isEmpty() || sender->main_port <= 0) {
-        m_aiSettingsDialog->setStatus(tr("Connect to the server before applying a preset."));
+    m_aiSettingsDialog->setStatus(detail);
+    m_aiPresetIndicator->setText(tr("AI: %1 | %2").arg(m_aiSettingsDialog->presetDescription(), state));
+    m_aiPresetIndicator->setToolTip(m_aiSettingsDialog->preset() + '\n' + detail);
+}
+
+void MainWindow::requestAiPreset(const QString &id)
+{
+    if (m_shutdownStarted || m_playbackMode || !AISettingsDialog::isValidPreset(id)) return;
+    if (main_ip.isEmpty() || sender->main_port <= 0 || sender->isPlaybackBlocked()) {
+        setAiPresetStatus(tr("Offline"), tr("Connect to the server before applying a preset."));
         return;
     }
-    const QString id = filename == AISettingsDialog::capturePreset() ? QStringLiteral("capture")
-        : filename == AISettingsDialog::balancedPreset() ? QStringLiteral("balanced") : QString();
-    if (id.isEmpty()) return;
     m_requestedAiPreset = id;
     m_aiPresetRequestAge.start();
-    m_aiSettingsDialog->setStatus(tr("Applying preset to RGB and IR..."));
+    setAiPresetStatus(tr("Pending"), tr("Applying preset to RGB and IR..."));
     sender->sendUserUpdate(QJsonObject{{"ai", QJsonObject{{"preset", id}}}});
     m_aiPresetRetryTimer.start();
     QSettings settings("config.ini", QSettings::IniFormat);
-    settings.setValue("ai/preset", filename);
+    settings.setValue("ai/preset", id);
     settings.sync();
     if (settings.status() != QSettings::NoError)
         statusBar()->showMessage(tr("Could not save AI preset selection"), 5000);
@@ -983,7 +1002,7 @@ void MainWindow::updateAiPresetStatus(const QJsonObject &packet)
     const auto ir = ai.value("ir").toObject();
     if (rgb.value("status").toString() == "error" || ir.value("status").toString() == "error") {
         m_aiPresetRetryTimer.stop();
-        m_aiSettingsDialog->setStatus(tr("Preset loading failed on RGB or IR. Check the server log."));
+        setAiPresetStatus(tr("Error"), tr("Preset loading failed on RGB or IR. Check the server log."));
         return;
     }
     const auto applied = [&ai, this](const QJsonObject &camera) {
@@ -993,9 +1012,9 @@ void MainWindow::updateAiPresetStatus(const QJsonObject &packet)
     };
     if (applied(rgb) && applied(ir)) {
         m_aiPresetRetryTimer.stop();
-        m_aiSettingsDialog->setStatus(tr("Preset applied to RGB and IR."));
+        setAiPresetStatus(tr("Applied"), tr("Preset applied to RGB and IR."));
     } else {
-        m_aiSettingsDialog->setStatus(tr("RGB: %1; IR: %2")
+        setAiPresetStatus(tr("Pending"), tr("RGB: %1; IR: %2")
             .arg(applied(rgb) ? tr("Applied") : tr("Pending"),
                  applied(ir) ? tr("Applied") : tr("Pending")));
     }
@@ -1007,7 +1026,7 @@ void MainWindow::try_to_connect(QStringList url_main)
     m_haveFollowingTelemetry = false;
     m_aiPresetRetryTimer.stop();
     m_requestedAiPreset.clear();
-    m_aiSettingsDialog->setStatus(tr("Select a preset and click Apply."));
+    setAiPresetStatus(tr("Selected"), tr("Preset changes are sent automatically when connected."));
     sender->setPlaybackBlocked(false);
     UDP_receiver->setPlaybackBlocked(false);
     m_joystick->setEnabled(true);

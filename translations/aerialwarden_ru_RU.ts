@@ -162,8 +162,28 @@
         <translation>IR завершено; показан последний кадр</translation>
     </message>
     <message>
-        <source>Select a preset and click Apply.</source>
-        <translation>Выберите пресет и нажмите «Применить».</translation>
+        <source>Preset changes are sent automatically when connected.</source>
+        <translation>При подключении смена пресета отправляется автоматически.</translation>
+    </message>
+    <message>
+        <source>AI: %1 | %2</source>
+        <translation>ИИ: %1 | %2</translation>
+    </message>
+    <message>
+        <source>Selected</source>
+        <translation>Выбран</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Нет подключения</translation>
+    </message>
+    <message>
+        <source>Unconfirmed</source>
+        <translation>Нет подтверждения</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>Ошибка применения</translation>
     </message>
     <message>
         <source>Connect to the server before applying a preset.</source>
@@ -937,6 +957,30 @@
 <context>
     <name>AISettingsDialog</name>
     <message>
+        <source>Clouds (F1)</source>
+        <translation>Облака (F1)</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation>Нет</translation>
+    </message>
+    <message>
+        <source>Yes</source>
+        <translation>Есть</translation>
+    </message>
+    <message>
+        <source>Object size (F2)</source>
+        <translation>Размер объекта (F2)</translation>
+    </message>
+    <message>
+        <source>Large</source>
+        <translation>Большой</translation>
+    </message>
+    <message>
+        <source>Small</source>
+        <translation>Маленький</translation>
+    </message>
+    <message>
         <source>AI settings</source>
         <translation>AI settings</translation>
     </message>
@@ -957,8 +1001,8 @@
         <translation>Пресет применяется к RGB и IR. Смена останавливает сопровождение и сбрасывает треки; калибровка сохраняется.</translation>
     </message>
     <message>
-        <source>Select a preset and click Apply.</source>
-        <translation>Выберите пресет и нажмите «Применить».</translation>
+        <source>Clouds: %1, size: %2</source>
+        <translation>Облака: %1, размер: %2</translation>
     </message>
     <message>
         <source>Apply</source>

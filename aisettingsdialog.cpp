@@ -5,19 +5,22 @@
 #include <QFormLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QVBoxLayout>
 
-QString AISettingsDialog::capturePreset()
-{
-    return QStringLiteral("fancc_gtopk_scr_tgates_iou_03_vis_th_090_rec_d3_a4_"
-                          "no_aspect_gates_std_006_optuna_gates_fixed_le_window_99_cuda.json");
+namespace {
+constexpr const char *presets[2][2] = {
+    {"standard", "small"},
+    {"cloud", "small_cloud"},
+};
 }
 
-QString AISettingsDialog::balancedPreset()
+bool AISettingsDialog::isValidPreset(const QString &id)
 {
-    return QStringLiteral("fancc_gtopk_scr_tgates_iou_03_vis_th_090_rec_d3_a4_"
-                          "no_aspect_gates_std_006_tigates_tp_floor_080_aspect_"
-                          "optuna_gates_fixed_le_window_99_cuda.json");
+    for (const auto &weather : presets)
+        for (const auto *preset : weather)
+            if (id == QLatin1String(preset)) return true;
+    return false;
 }
 
 AISettingsDialog::AISettingsDialog(QWidget *parent) : QDialog(parent)
@@ -27,21 +30,23 @@ AISettingsDialog::AISettingsDialog(QWidget *parent) : QDialog(parent)
 
     auto *layout = new QVBoxLayout(this);
     auto *form = new QFormLayout;
-    m_presets = new QComboBox(this);
-    m_presets->setObjectName("ai_preset_combo");
-    m_presets->setSizeAdjustPolicy(QComboBox::AdjustToContents);
-    m_presets->addItem(tr("Best acquisition"), capturePreset());
-    m_presets->addItem(tr("Acquisition and false positive filtering balance"), balancedPreset());
-    for (int index = 0; index < m_presets->count(); ++index)
-        m_presets->setItemData(index, m_presets->itemData(index), Qt::ToolTipRole);
-    setPreset(balancedPreset());
-    form->addRow(tr("Preset"), m_presets);
+    m_clouds = new QComboBox(this);
+    m_clouds->setObjectName("ai_clouds_combo");
+    m_clouds->addItem(tr("No"));
+    m_clouds->addItem(tr("Yes"));
+    form->addRow(tr("Clouds (F1)"), m_clouds);
+
+    m_size = new QComboBox(this);
+    m_size->setObjectName("ai_size_combo");
+    m_size->addItem(tr("Large"));
+    m_size->addItem(tr("Small"));
+    form->addRow(tr("Object size (F2)"), m_size);
     layout->addLayout(form);
 
     auto *description = new QLabel(tr("The preset applies to RGB and IR. Switching stops following and resets tracks; calibration is preserved."), this);
     description->setWordWrap(true);
     layout->addWidget(description);
-    m_status = new QLabel(tr("Select a preset and click Apply."), this);
+    m_status = new QLabel(this);
     m_status->setObjectName("ai_preset_status");
     m_status->setWordWrap(true);
     layout->addWidget(m_status);
@@ -52,7 +57,10 @@ AISettingsDialog::AISettingsDialog(QWidget *parent) : QDialog(parent)
     apply->setObjectName("ai_settings_apply");
     apply->setText(tr("Apply"));
     buttons->button(QDialogButtonBox::Close)->setText(tr("Close"));
-    connect(apply, &QPushButton::clicked, this, [this] { emit presetApplied(preset()); });
+    const auto requestPreset = [this] { emit presetRequested(preset()); };
+    connect(m_clouds, &QComboBox::currentIndexChanged, this, requestPreset);
+    connect(m_size, &QComboBox::currentIndexChanged, this, requestPreset);
+    connect(apply, &QPushButton::clicked, this, requestPreset);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     layout->addWidget(buttons);
     setMinimumWidth(480);
@@ -60,19 +68,41 @@ AISettingsDialog::AISettingsDialog(QWidget *parent) : QDialog(parent)
 
 QString AISettingsDialog::preset() const
 {
-    return m_presets->currentData().toString();
+    return QString::fromLatin1(presets[m_clouds->currentIndex()][m_size->currentIndex()]);
 }
 
-bool AISettingsDialog::setPreset(const QString &filename)
+QString AISettingsDialog::presetDescription() const
 {
-    const int index = m_presets->findData(filename);
-    if (index < 0)
-        return false;
-    m_presets->setCurrentIndex(index);
-    return true;
+    return tr("Clouds: %1, size: %2").arg(m_clouds->currentText(), m_size->currentText());
+}
+
+bool AISettingsDialog::setPreset(const QString &id)
+{
+    for (int clouds = 0; clouds < 2; ++clouds) {
+        for (int size = 0; size < 2; ++size) {
+            if (id == QLatin1String(presets[clouds][size])) {
+                const QSignalBlocker cloudsBlocker(m_clouds);
+                const QSignalBlocker sizeBlocker(m_size);
+                m_clouds->setCurrentIndex(clouds);
+                m_size->setCurrentIndex(size);
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 void AISettingsDialog::setStatus(const QString &text)
 {
     m_status->setText(text);
+}
+
+void AISettingsDialog::toggleClouds()
+{
+    m_clouds->setCurrentIndex(1 - m_clouds->currentIndex());
+}
+
+void AISettingsDialog::toggleSize()
+{
+    m_size->setCurrentIndex(1 - m_size->currentIndex());
 }
