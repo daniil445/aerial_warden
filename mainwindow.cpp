@@ -1654,7 +1654,10 @@ void MainWindow::on_btn_dist_clicked(bool checked)
             ui->btn_dist->click();
             ui->btn_dist->blockSignals(false);
         }
-        sender->sendCmd("range_find",ui->dist_freq->currentIndex()+1);
+        int fin=1;
+        if(ui->dist_freq->currentIndex()==1) fin = 4;
+        else if(ui->dist_freq->currentIndex()==2) fin =6;
+        sender->sendCmd("range_find",fin);
     }else{
         ui->btn_dist->setText(tr("calculate distance"));
         sender->sendCmd("range_stop");

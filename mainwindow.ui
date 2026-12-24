@@ -407,22 +407,7 @@
             </item>
             <item>
              <property name="text">
-              <string>0.3 Hz</string>
-             </property>
-            </item>
-            <item>
-             <property name="text">
-              <string>0.5 Hz</string>
-             </property>
-            </item>
-            <item>
-             <property name="text">
               <string>1 Hz</string>
-             </property>
-            </item>
-            <item>
-             <property name="text">
-              <string>5 Hz</string>
              </property>
             </item>
             <item>
