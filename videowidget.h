@@ -13,6 +13,7 @@
 #include <QFontMetricsF>
 #include <QElapsedTimer>
 #include "func_and_structure.h"
+#include "rangereading.h"
 
 namespace Ui {
 class VideoWidget;
@@ -25,6 +26,8 @@ class VideoWidget : public QOpenGLWidget, protected QOpenGLFunctions
 public:
     explicit VideoWidget(QWidget* parent = nullptr);
     QSize sourceSize() const { return curr_size; }
+    QString rangeText(int decimals = 3) const { return m_rangeReading.text(decimals, !m_playbackMode); }
+    void clearRangeReading() { m_rangeReading = RangeReading(); }
     QString targetAtCrosshair() const;
     QString targetAtPosition(const QPointF &widgetPosition) const;
     void setTargetSelectionMargins(int x, int y) { m_selectionX=qBound(1,x,50); m_selectionY=qBound(1,y,50); update(); }
@@ -178,6 +181,7 @@ private:
     QVector3D st_mag=QVector3D(0,0,0);
     QPointF click_pos;
     double st_dist=-1;
+    RangeReading m_rangeReading;
 
     QElapsedTimer statTimer;
     int frameCounter = 0;

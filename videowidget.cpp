@@ -480,9 +480,9 @@ void VideoWidget::setMeta(const QJsonObject &obj)
         st_mag.setZ(mag[2].toDouble());
     }
 
-
     QJsonObject dist = obj["laser"].toObject();
     st_dist =dist["distance"].toDouble();
+    m_rangeReading.update(dist);
 
     emit set_meta_a_p_g_m(ptz_angle,st_pos,st_angle,st_mag);
 
@@ -523,6 +523,7 @@ void VideoWidget::setPlaybackMode(bool enabled)
     if (m_playbackMode == enabled) return;
     stopMouseSteering();
     m_playbackMode = enabled;
+    clearRangeReading();
     {
         QMutexLocker snapshotLock(&m_recordingTelemetryMutex);
         m_recordingTelemetry={};
@@ -790,7 +791,7 @@ void VideoWidget::draw_text(QPainter * painter)
     drawOverlayText(painter, 10, 180, QString("TS : %1").arg(m_frame_time/100000.0, 9,'d',3));
 
     drawOverlayText(painter, QRect(0, height()/2+45, width(), painter->fontMetrics().height()+4),
-                      Qt::AlignCenter, QString("%1 m").arg(st_dist, 0,'f',1));
+                      Qt::AlignCenter, rangeText(1));
 
 }
 

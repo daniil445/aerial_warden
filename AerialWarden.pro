@@ -38,6 +38,7 @@ SOURCES += \
     videowidget.cpp
 
 HEADERS += \
+    rangereading.h \
     mp4sampleindex.h \
     aisettingsdialog.h \
     manualzoomcontroller.h \

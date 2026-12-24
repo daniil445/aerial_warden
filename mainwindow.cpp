@@ -644,6 +644,10 @@ MainWindow::MainWindow(QWidget *parent)
     connect(ui->openGLWidget_RGB, &VideoWidget::set_meta_a_p_g_m,this,&MainWindow::update_meta_pos);
     connect(ui->openGLWidget_RGB, &VideoWidget::set_meta_a_p_g_m,ui->controls, &motion_controller::update_aim);
     connect(ui->openGLWidget_RGB, &VideoWidget::set_meta_d,this,&MainWindow::update_distance);
+    auto *rangeAgeTimer = new QTimer(this);
+    connect(rangeAgeTimer, &QTimer::timeout, this, [this] { update_distance(0); });
+    rangeAgeTimer->start(250);
+    update_distance(0);
     connect(ui->openGLWidget_RGB, &VideoWidget::moveToCommand,this,&MainWindow::sendMoveToCommandPos);
     connect(ui->openGLWidget_IR, &VideoWidget::moveToCommand,this,&MainWindow::sendMoveToCommandPos);
     connect(ui->openGLWidget_RGB, &VideoWidget::targetSelectionRequested,
@@ -1023,6 +1027,8 @@ void MainWindow::updateAiPresetStatus(const QJsonObject &packet)
 void MainWindow::try_to_connect(QStringList url_main)
 {
     if (m_shutdownStarted || m_playbackMode) return;
+    ui->openGLWidget_RGB->clearRangeReading();
+    ui->openGLWidget_IR->clearRangeReading();
     m_haveFollowingTelemetry = false;
     m_aiPresetRetryTimer.stop();
     m_requestedAiPreset.clear();
@@ -1479,7 +1485,8 @@ void MainWindow::update_meta_pos(QVector2D ang, QVector3D pos, QVector3D gyro, Q
 
 void MainWindow::update_distance(double dist)
 {
-    ui->l_dist->setText(QString::number(dist,'d',3)+" m");
+    Q_UNUSED(dist);
+    ui->l_dist->setText(ui->openGLWidget_RGB->rangeText());
 }
 
 void MainWindow::sendMoveCommand(const QString& cmd, double speed, bool pressed)
