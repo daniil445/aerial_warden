@@ -41,113 +41,103 @@ void RtspReceiver::setUrl(const QString &url)
 
 void RtspReceiver::stop()
 {
-    m_stopRequested=true;
-    m_running=false;
-    // run() polls its bus every 100 ms and owns all pipeline destruction.
+    m_stopRequested = true;
+    // The receiver owns all pipeline destruction and polls the bus every 100 ms.
 }
 
 void RtspReceiver::run()
 {
-    m_running = true;
-    if (m_stopRequested) { m_running=false; return; }
+    if (m_stopRequested) return;
     m_decodedFrameIndex.store(0, std::memory_order_relaxed);
+
+    if (qgetenv("AERIALWARDEN_VIDEO_DECODER") != "cpu") {
+        if (GstElementFactory *factory = gst_element_factory_find("nvh264dec")) {
+            gst_object_unref(factory);
+            if (receive("nvh264dec") || m_stopRequested) return;
+            qWarning().noquote() << "[RTSP]" << m_url << "retrying with avdec_h264";
+        }
+    }
+    receive("avdec_h264");
+}
+
+bool RtspReceiver::receive(const char *decoderName)
+{
+    if (m_stopRequested) return true;
     {
         QMutexLocker locker(&m_timestampMutex);
         m_rtpTimestampByPts.clear();
     }
+    m_lastSeq.store(0, std::memory_order_relaxed);
 
-    QString pipelineDesc =
-        QString(
-            "rtspsrc name=src location=\"%1\" protocols=udp latency=0 drop-on-latency=true buffer-mode=none ! "
-            "rtph264depay name=depay ! "
-            "h264parse ! "
-//            "nvh264dec ! "
-            "avdec_h264 ! "
-            "videoconvert n-threads=0 ! "
-            "video/x-raw,format=RGB ! "
-            "appsink name=sink sync=false emit-signals=true max-buffers=1 drop=true enable-last-sample=false"
-            ).arg(m_url);
+    const QString pipelineDesc = QString(
+        "rtspsrc name=src location=\"%1\" protocols=udp latency=0 drop-on-latency=true buffer-mode=none ! "
+        "rtph264depay name=depay ! "
+        "h264parse ! "
+        "%2 name=decoder ! "
+        "videoconvert n-threads=0 ! "
+        "video/x-raw,format=RGB ! "
+        "appsink name=sink sync=false emit-signals=true max-buffers=1 drop=true enable-last-sample=false"
+        ).arg(m_url, QString::fromLatin1(decoderName));
 
-//    QString pipelineDesc =
-//        QString(
-//            "rtspsrc name=src "
-//            "location=\"%1\" "
-//            "protocols=udp "
-//            "latency=0 "
-//            "drop-on-latency=true "
-//            "buffer-mode=none ! "
-//            "rtph264depay ! "
-//            "h264parse ! "
-//            "nvh264dec ! "
-//            "videoconvert ! "
-//            "video/x-raw,format=RGB ! "
-//            "appsink name=sink "
-//            "sync=false "
-//            "emit-signals=true "
-//            "max-buffers=1 "
-//            "drop=true"
-//        ).arg(m_url);
-
-    GError *err = nullptr;
-
-    m_pipeline = gst_parse_launch(pipelineDesc.toUtf8().constData(), &err);
-
-    if (!m_pipeline) {
-        qDebug() << "Pipeline create failed:" << (err ? err->message : "");
-        return;
+    GError *error = nullptr;
+    m_pipeline = gst_parse_launch(pipelineDesc.toUtf8().constData(), &error);
+    if (!m_pipeline || error) {
+        qWarning().noquote() << "[RTSP]" << decoderName << "pipeline creation failed"
+                             << (error ? error->message : "");
+        if (error) g_error_free(error);
+        if (m_pipeline) gst_object_unref(m_pipeline);
+        m_pipeline = nullptr;
+        return false;
     }
 
     GstElement *src = gst_bin_get_by_name(GST_BIN(m_pipeline), "src");
     m_sink = gst_bin_get_by_name(GST_BIN(m_pipeline), "sink");
+    GstElement *decoder = gst_bin_get_by_name(GST_BIN(m_pipeline), "decoder");
+    if (g_object_class_find_property(G_OBJECT_GET_CLASS(decoder), "max-display-delay"))
+        g_object_set(decoder, "max-display-delay", 0, nullptr);
+    gst_object_unref(decoder);
 
-    g_signal_connect(src, "new-manager", G_CALLBACK(on_new_manager), this);
     g_signal_connect(m_sink, "new-sample", G_CALLBACK(on_new_sample), this);
     g_signal_connect(src, "pad-added", G_CALLBACK(on_pad_added), this);
 
-    gst_element_set_state(m_pipeline, GST_STATE_PLAYING);
-
-    emit connected();
-
     GstBus *bus = gst_element_get_bus(m_pipeline);
-
-    while (m_running) {
-        GstMessage *msg = gst_bus_timed_pop_filtered(
-            bus,
-            100 * GST_MSECOND,
-            (GstMessageType)(GST_MESSAGE_ERROR | GST_MESSAGE_EOS)
-            );
-
-        if (msg) {
-            switch (GST_MESSAGE_TYPE(msg)) {
-            case GST_MESSAGE_ERROR:
-                qDebug() << "GStreamer ERROR";
-                m_running = false;
-                break;
-
-            case GST_MESSAGE_EOS:
-                m_running = false;
-                break;
-
-            default:
-                break;
-            }
-
-            gst_message_unref(msg);
-        }
+    const bool started = gst_element_set_state(m_pipeline, GST_STATE_PLAYING)
+                         != GST_STATE_CHANGE_FAILURE;
+    bool ok = started;
+    if (started) {
+        qInfo().noquote() << "[RTSP]" << m_url << "decoder" << decoderName;
+        emit connected();
+    } else {
+        qWarning().noquote() << "[RTSP]" << m_url << decoderName << "failed to start";
     }
 
-    emit disconnected();
+    while (started && !m_stopRequested) {
+        GstMessage *message = gst_bus_timed_pop_filtered(
+            bus, 100 * GST_MSECOND,
+            GstMessageType(GST_MESSAGE_ERROR | GST_MESSAGE_EOS));
+        if (!message) continue;
 
-    gst_object_unref(bus);
+        if (GST_MESSAGE_TYPE(message) == GST_MESSAGE_ERROR) {
+            GError *pipelineError = nullptr;
+            gst_message_parse_error(message, &pipelineError, nullptr);
+            qWarning().noquote() << "[RTSP]" << m_url << decoderName
+                                 << (pipelineError ? pipelineError->message : "pipeline error");
+            if (pipelineError) g_error_free(pipelineError);
+            ok = false;
+        }
+        gst_message_unref(message);
+        break;
+    }
 
     gst_element_set_state(m_pipeline, GST_STATE_NULL);
-
+    gst_object_unref(bus);
     gst_object_unref(src);
     gst_object_unref(m_sink);
     gst_object_unref(m_pipeline);
-
     m_pipeline = nullptr;
     m_sink = nullptr;
+    if (started) emit disconnected();
+    return ok;
 }
 
 
@@ -243,18 +233,6 @@ void RtspReceiver::deliverLatestFrame()
     }
     if (!image.isNull())
         emit frameReady(time, image);
-}
-
-void RtspReceiver::on_new_manager(
-    GstElement *rtspsrc,
-    GstElement *manager,
-    gpointer user_data)
-{
-    RtspReceiver *self = static_cast<RtspReceiver*>(user_data);
-
-    qDebug() << "RTSP manager created";
-
-    self->m_manager = GST_ELEMENT(gst_object_ref(manager));
 }
 
 void RtspReceiver::on_pad_added(

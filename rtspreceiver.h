@@ -34,18 +34,16 @@ protected:
     void run() override;
 
 private:
+    bool receive(const char *decoderName);
     void deliverLatestFrame();
     static GstFlowReturn on_new_sample(GstAppSink *sink, gpointer user_data);
-    static void on_new_manager(GstElement *rtspsrc, GstElement *manager, gpointer user_data);
     static void on_pad_added(GstElement *src, GstPad *pad, gpointer user_data);
     static GstPadProbeReturn on_rtp_probe(GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
 private:
     QString m_url="";
-    std::atomic_bool m_running{false};
     std::atomic_bool m_stopRequested{false};
     bool rgb=false;
 
-    GstElement *m_manager = nullptr;
     GstElement *m_pipeline = nullptr;
     GstElement *m_sink = nullptr;
 

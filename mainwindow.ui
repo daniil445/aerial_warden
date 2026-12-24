@@ -425,6 +425,11 @@
               <string>5 Hz</string>
              </property>
             </item>
+            <item>
+             <property name="text">
+              <string>10 Hz</string>
+             </property>
+            </item>
            </widget>
           </item>
          </layout>
