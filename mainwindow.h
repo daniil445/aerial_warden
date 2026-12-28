@@ -1,6 +1,7 @@
 #pragma once
 
 #include "UDPReceiver.h"
+#include "digitalzoom.h"
 #include <QKeyEvent>
 #include <QListWidget>
 #include <QSettings>
@@ -119,17 +120,35 @@ private:
     void updateFollowingStatus(const QJsonObject &packet);
     bool m_haveFollowingTelemetry = false;
     void stopAutoZoom();
-    void sendAutoZoomSettings(bool enabled);
     void updateAutoZoom(const QJsonObject &packet);
-    QJsonObject m_autoZoomSettings;
-    QElapsedTimer m_autoZoomSettingsSent;
-    QSize m_rgbSourceSize;
+    void startZoomAnimation();
+    void advanceZoom();
+    void stopLiveVideo();
+    void resetStationTelemetry();
+    void applyStationCapabilities(const QJsonObject &capabilities);
+    QJsonObject m_stationCapabilities;
+    void receiveRgbFrame(bool narrow, quint64 timestamp, const QImage &frame);
+    struct RgbFrame {
+        QImage image;
+        quint64 timestamp = 0;
+        QElapsedTimer age;
+        bool fresh() const { return age.isValid() && age.elapsed() < 500; }
+    };
+    void refreshRgbView(const RgbFrame *incoming = nullptr);
+    RgbFrame m_wideFrame, m_narrowFrame;
+    bool m_usingNarrow = false;
+    RgbLensSettings m_lenses;
+    DigitalZoom m_rgbDigital{50}, m_irDigital{6};
+    DigitalZoom &activeZoom() { return m_primaryInfrared ? m_irDigital : m_rgbDigital; }
+    QTimer m_zoomTimer, m_narrowRetry;
+    QElapsedTimer m_zoomClock;
+    bool m_haveLiveMetadata = false;
     bool m_primaryInfrared = false;
     int m_defaultControlPanelTop = 0;
     bool m_interfaceLayoutPending = false;
     void alignInterfaceLayout();
     void scheduleInterfaceLayout();
-    QElapsedTimer m_rgbFrameAge, m_irFrameAge;
+    QElapsedTimer m_irFrameAge;
     int m_rgbFramesReceived = 0, m_irFramesReceived = 0;
     bool bothVideoStreamsLive() const;
     void updateRecordingAvailability();
@@ -149,6 +168,7 @@ private:
 
     conn_settings* dialog_sett;
     RtspReceiver* rtcp_receiver_RGB;
+    RtspReceiver* rtcp_receiver_narrow;
     RtspReceiver* rtcp_receiver_IR;
     CommandReceiver* UDP_receiver;
     CommandSender* sender;
@@ -200,16 +220,14 @@ private:
     void startVerifiedStreamRecording(const QString& rgbUrl,const QString& irUrl);
     void stopStreamRecording();
 
-    double zoom=1;
     double temp_speed_x=0;
     double temp_speed_y=0;
     QString main_ip;
-    double m_rgbZoom = 0;
+    double m_playbackRgbZoom = 0, m_playbackIrZoom = 0;
     qint64 m_focusReportId = 0;
     QElapsedTimer m_focusReportAge;
-    int m_irZoom = 0;
     void syncActiveCameraZoom();
-    void setZoomSelection(int value);
+    void setZoomSelection(double value);
     JoystickController* m_joystick = nullptr;
     QString focus_name;
     QString m_focusCamera = QStringLiteral("rgb");

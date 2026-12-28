@@ -43,6 +43,8 @@ model/*
 client/*
 video/*
 tests/*
+!tests/digital_zoom_ui_test.*
+!tests/client_registration_test.*
 *.bat
 # qtcreator generated files
 *.pro.user*

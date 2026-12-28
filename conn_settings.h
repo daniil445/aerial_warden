@@ -14,9 +14,12 @@ class conn_settings : public QDialog
 public:
     explicit conn_settings(QWidget *parent = nullptr);
     ~conn_settings();
+    double rgbSwitchZoom() const;
+    double rgbNarrowRatio() const;
+    QString rgbNarrowPath() const;
+
 signals:
     void connect_to(QStringList);
-public slots:
 
 private slots:
     void on_btn_save_clicked();

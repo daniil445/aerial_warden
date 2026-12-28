@@ -38,6 +38,7 @@ SOURCES += \
     videowidget.cpp
 
 HEADERS += \
+    digitalzoom.h \
     rangereading.h \
     mp4sampleindex.h \
     aisettingsdialog.h \

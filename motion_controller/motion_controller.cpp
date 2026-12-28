@@ -375,6 +375,15 @@ void motion_controller::keyReleaseEvent(QKeyEvent* event)
     }
 }
 
+void motion_controller::clearStationTelemetry()
+{
+    connected = m_havePosition = false;
+    aim_x = aim_y = 0;
+    ui->l_mot_status->setText(tr("Disconnected"));
+    ui->add_position->setEnabled(false);
+    ui->go_position->setEnabled(false);
+}
+
 void motion_controller::update_aim(QVector2D ang,QVector3D pos,QVector3D gyro,QVector3D mag)
 {
     if (!std::isfinite(ang.x()) || !std::isfinite(ang.y())) return;
@@ -385,7 +394,7 @@ void motion_controller::update_aim(QVector2D ang,QVector3D pos,QVector3D gyro,QV
     ui->go_position->setEnabled(!ui->positions_table->selectedItems().isEmpty());
 }
 
-void motion_controller::update_zoom(int zoom)
+void motion_controller::update_zoom(double zoom)
 {
     connected=true;
     cam_zoom=zoom;

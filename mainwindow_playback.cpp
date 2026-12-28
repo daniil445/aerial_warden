@@ -74,8 +74,8 @@ void MainWindow::setupPlayback()
         if (!m_playbackMode) return;
         ui->openGLWidget_RGB->setPlaybackFrame(rgb, packet);
         ui->openGLWidget_IR->setPlaybackFrame(ir, packet);
-        m_rgbZoom = packet.value("rgb").toObject().value("zoom").toDouble();
-        m_irZoom = packet.value("ir").toObject().value("zoom").toInt();
+        m_playbackRgbZoom = packet.value("rgb").toObject().value("zoom").toDouble();
+        m_playbackIrZoom = packet.value("ir").toObject().value("zoom").toDouble();
         syncActiveCameraZoom();
         const auto target = packet.value("target").toObject();
         const auto angles = target.value("a_pos").toArray();
@@ -125,19 +125,16 @@ void MainWindow::loadRecording(const QString &file)
         m_skyScanDialog->stopScan(); m_skyScanDialog->hide();
         m_joystick->setEnabled(false);
         stopAutoZoom();
-        if (rtcp_receiver_RGB->isRunning() || rtcp_receiver_IR->isRunning())
+        if (rtcp_receiver_RGB->isRunning() || rtcp_receiver_narrow->isRunning() || rtcp_receiver_IR->isRunning())
             sender->sendUserUpdate(QJsonObject{{"target", QJsonObject{{"id", -1}, {"filled", false}}},
                 {"ptz", QJsonObject{{"stop", true}}},
-                {"rgb_cam", QJsonObject{{"auto_zoom", QJsonObject{{"enabled",false}}},
-                                       {"zoom_speed", 0}, {"focus_move", 0}}},
-                {"ir_cam", QJsonObject{{"auto_zoom", QJsonObject{{"enabled",false}}},
-                                      {"zoom_speed", 0}}}});
+                {"rgb_cam", QJsonObject{{"focus_move", 0}}}});
+        sender->disconnectFromStation();
         sender->setPlaybackBlocked(true);
         UDP_receiver->setPlaybackBlocked(true);
         m_playbackMode = true;
         if (m_interfaceLayout) m_interfaceLayout->setEditing(false);
-        rtcp_receiver_RGB->stop(); rtcp_receiver_IR->stop();
-        rtcp_receiver_RGB->wait(); rtcp_receiver_IR->wait();
+        stopLiveVideo();
         ui->openGLWidget_RGB->setPlaybackMode(true);
         ui->openGLWidget_IR->setPlaybackMode(true);
         setPlaybackUi(true);
@@ -158,7 +155,7 @@ void MainWindow::loadRecording(const QString &file)
 
 void MainWindow::setPlaybackUi(bool enabled)
 {
-    m_aiPresetIndicator->setVisible(!enabled);
+    m_aiPresetIndicator->setVisible(!enabled && m_stationCapabilities.value("ai_presets").toBool(true));
     if (enabled) {
         m_aiPresetRetryTimer.stop();
         m_requestedAiPreset.clear();
@@ -204,11 +201,12 @@ void MainWindow::leavePlayback()
     m_focusCamera = m_primaryInfrared ? QStringLiteral("ir") : QStringLiteral("rgb");
     ir_storage.clear();
     m_telemetryPackets.clear();
-    m_rgbZoom = m_irZoom = 0;
-    m_rgbFramesReceived = m_irFramesReceived = 0;
-    m_rgbFrameAge.invalidate(); m_irFrameAge.invalidate();
+    m_playbackRgbZoom = m_playbackIrZoom = 0;
     setPlaybackUi(false);
     m_playbackMode = false;
+    ui->openGLWidget_RGB->setDigitalZoom(m_rgbDigital.value());
+    ui->openGLWidget_IR->setDigitalZoom(m_irDigital.value());
+    syncActiveCameraZoom();
     updateRgbOnlyControls();
     updateManualZoomControls();
     // The transport stays blocked until an explicit live reconnection.

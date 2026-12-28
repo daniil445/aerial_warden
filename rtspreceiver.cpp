@@ -34,9 +34,14 @@ RtspReceiver::~RtspReceiver()
 
 void RtspReceiver::setUrl(const QString &url)
 {
+    Q_ASSERT(!isRunning());
+    QMutexLocker locker(&m_frameMutex);
+    ++m_streamGeneration;
+    m_latestFrame = {};
+    m_latestFrameTime = 0;
+    m_deliveryScheduled = false;
     m_stopRequested=false;
     m_url = url;
-    if(m_url.split('/').last()=="rgb")rgb=true;
 }
 
 void RtspReceiver::stop()
@@ -207,8 +212,11 @@ GstFlowReturn RtspReceiver::on_new_sample(GstAppSink *sink, gpointer user_data)
             }
         }
         if (scheduleDelivery) {
-            QMetaObject::invokeMethod(self, [self]() { self->deliverLatestFrame(); },
-                                      Qt::QueuedConnection);
+            // setUrl runs on the GUI thread only after this worker has stopped.
+            // A delivery still in the GUI queue belongs to the old session.
+            QMetaObject::invokeMethod(self, [self, generation = self->m_streamGeneration]() {
+                if (generation == self->m_streamGeneration) self->deliverLatestFrame();
+            }, Qt::QueuedConnection);
         }
 //        qDebug()<<"frameFrame "<<self->m_lastSeq<<img.size();
         gst_buffer_unmap(buffer, &map);
@@ -231,7 +239,7 @@ void RtspReceiver::deliverLatestFrame()
         time = m_latestFrameTime;
         m_deliveryScheduled = false;
     }
-    if (!image.isNull())
+    if (!m_stopRequested && !image.isNull())
         emit frameReady(time, image);
 }
 

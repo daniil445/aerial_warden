@@ -30,6 +30,7 @@ public:
     bool clickFollowEnabled() const;
     bool clickMovementEnabled() const;
     bool stabilizationEnabled() const;
+    void clearStationTelemetry();
 
 signals:
     void preferencesChanged();
@@ -52,7 +53,7 @@ public slots:
     void keyPressEvent(QKeyEvent* event);
     void keyReleaseEvent(QKeyEvent* event);
     void update_aim(QVector2D,QVector3D,QVector3D,QVector3D);
-    void update_zoom(int zoom);
+    void update_zoom(double zoom);
 private:
     void recomputeSpeeds();
     void appendPosition(const QString &name, double x, double y);

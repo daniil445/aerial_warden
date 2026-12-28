@@ -154,6 +154,14 @@
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Finish recording or wait for the stream check before reconnecting.</source>
+        <translation>Перед переподключением завершите запись или дождитесь окончания проверки видеопотоков.</translation>
+    </message>
+    <message>
+        <source>Could not open the UDP connection to %1. Check the network and ports.</source>
+        <translation>Не удалось открыть UDP-соединение со станцией %1. Проверьте сеть и порты.</translation>
+    </message>
+    <message>
         <source>RGB ended; last frame shown</source>
         <translation>RGB завершено; показан последний кадр</translation>
     </message>

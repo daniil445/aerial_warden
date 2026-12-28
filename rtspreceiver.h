@@ -42,7 +42,6 @@ private:
 private:
     QString m_url="";
     std::atomic_bool m_stopRequested{false};
-    bool rgb=false;
 
     GstElement *m_pipeline = nullptr;
     GstElement *m_sink = nullptr;
@@ -54,5 +53,6 @@ private:
     QMutex m_frameMutex;
     QImage m_latestFrame;
     quint64 m_latestFrameTime = 0;
+    quint64 m_streamGeneration = 0;
     bool m_deliveryScheduled = false;
 };

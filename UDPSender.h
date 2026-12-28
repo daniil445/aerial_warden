@@ -3,10 +3,10 @@
 #include <QUdpSocket>
 #include <QJsonObject>
 #include <QJsonDocument>
-#include <QNetworkInterface>
 #include <QHostAddress>
 #include <QDebug>
 #include <QJsonArray>
+#include <QTimer>
 #include <QPoint>
 #include <QPointF>
 #include <cmath>
@@ -19,14 +19,50 @@ public:
     bool isPlaybackBlocked() const { return m_playbackBlocked; }
     QString main_ip;
     int main_port = 0;
-    CommandSender(QObject* parent = nullptr)
+    explicit CommandSender(QObject* parent = nullptr) : QObject(parent)
     {
         socket = new QUdpSocket(this);
+        // Repeat only the registration in case the station starts later or restarts.
+        m_registrationTimer.setInterval(5000);
+        connect(&m_registrationTimer, &QTimer::timeout, this, &CommandSender::sendIp);
     }
-    void sendAddress(QString addr,int port)
+    void disconnectFromStation()
     {
-        main_ip=addr;
-        main_port=port;
+        if (m_registrationTimer.isActive()) sendClientIp(QString());
+        m_registrationTimer.stop();
+        socket->close();
+        main_ip.clear();
+        main_port = 0;
+    }
+    bool sendAddress(const QString &addr, int port)
+    {
+        disconnectFromStation();
+        const QHostAddress station(addr);
+        if (station.protocol() != QAbstractSocket::IPv4Protocol
+                || station == QHostAddress::AnyIPv4 || station == QHostAddress::Broadcast
+                || station.isMulticast() || port < 1 || port > 65535) {
+            qWarning() << "Invalid UDP station address:" << addr << port;
+            return false;
+        }
+
+        // Ask the OS for the route without sending a packet. Pin the command
+        // socket to that source so registration and later commands agree.
+        QUdpSocket route;
+        route.connectToHost(station, quint16(port));
+        const QHostAddress local = route.localAddress();
+        if (route.state() != QAbstractSocket::ConnectedState
+                || local.protocol() != QAbstractSocket::IPv4Protocol
+                || local == QHostAddress::AnyIPv4) {
+            qWarning() << "Could not select a local IPv4 address for" << station << route.errorString();
+            return false;
+        }
+        if (!socket->bind(local, 0)) {
+            qWarning() << "Could not bind UDP commands to" << local << socket->errorString();
+            return false;
+        }
+        main_ip = station.toString();
+        main_port = port;
+        return true;
     }
     void sendZoom(const QString& camera, double value)
     {
@@ -66,7 +102,7 @@ public:
             sendUserUpdate(QJsonObject{{"ptz", QJsonObject{{"stabilization", val != 0}}}});
         else if (cmd == "range_stop")
             sendUserUpdate(QJsonObject{{"rangefinder", QJsonObject{{"mode", 0}}}});
-        else if (cmd == "range_find" && val >= 1 && val <= 5)
+        else if (cmd == "range_find" && val >= 1 && val <= 6)
             sendUserUpdate(QJsonObject{{"rangefinder", QJsonObject{{"mode", val}}}});
         else
             qWarning() << "Unsupported client command:" << cmd << val;
@@ -103,48 +139,32 @@ public:
         sendUserUpdate(QJsonObject{{"target", target}});
     }
 
-    void sendIp()
+    bool sendIp()
     {
-        QString ip="";
-        for (const QNetworkInterface& iface : QNetworkInterface::allInterfaces())
-        {
-            if (!(iface.flags() & QNetworkInterface::IsUp) ||
-                !(iface.flags() & QNetworkInterface::IsRunning) ||
-                (iface.flags() & QNetworkInterface::IsLoopBack))
-                continue;
-            if (iface.type() != QNetworkInterface::Ethernet)
-                continue;
-            for (const QNetworkAddressEntry& entry : iface.addressEntries())
-            {
-                if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol)
-                {
-                    // << "IP:" << entry.ip().toString();
-                    if(entry.ip().toString().contains("192.168.2"))ip=entry.ip().toString();
-                    qDebug() << "Interface:" << ip;
-                    break;
-                }
-            }
-        }
-        if(ip=="")return;
-        sendClientIp(ip);
+        return sendClientIp(socket->localAddress().toString());
     }
 
-    void sendClientIp(const QString& ip)
+    bool sendClientIp(const QString& ip)
     {
-        if (!ip.isEmpty() && QHostAddress(ip).protocol() != QAbstractSocket::IPv4Protocol) {
+        if (!ip.isEmpty() && QHostAddress(ip) != socket->localAddress()) {
             qWarning() << "Invalid client IPv4 address:" << ip;
-            return;
+            return false;
         }
-        sendUserUpdate(QJsonObject{{"client_ip", ip}});
+        if (!sendPacket(QJsonObject{{"user", QJsonObject{{"client_ip", ip}}}})) return false;
+        if (ip.isEmpty()) m_registrationTimer.stop();
+        else if (!m_registrationTimer.isActive()) m_registrationTimer.start();
+        return true;
     }
 
 private:
-    void sendPacket(const QJsonObject& packet)
+    bool sendPacket(const QJsonObject& packet)
     {
-        if (m_playbackBlocked) return;
+        if (m_playbackBlocked || socket->state() != QAbstractSocket::BoundState) return false;
         const QByteArray data = QJsonDocument(packet).toJson(QJsonDocument::Compact);
-        if (socket->writeDatagram(data, QHostAddress(main_ip), main_port) == -1)
-            qWarning() << "UDP command send failed:" << socket->errorString();
+        if (socket->writeDatagram(data, QHostAddress(main_ip), main_port) == data.size())
+            return true;
+        qWarning() << "UDP command send failed:" << socket->errorString();
+        return false;
     }
     static bool parseNumbers(const QString& text, int count, QJsonArray& values)
     {
@@ -165,5 +185,6 @@ private:
         return true;
     }
     QUdpSocket* socket;
+    QTimer m_registrationTimer;
     bool m_playbackBlocked = false;
 };

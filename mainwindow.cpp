@@ -65,16 +65,6 @@ QIcon recordingIcon(bool showDot)
     return icon;
 }
 
-int selectableZoom(int value, bool infrared)
-{
-    return qBound(1, value, infrared ? 6 : 50);
-}
-
-int steppedZoom(int value, int steps, bool infrared)
-{
-    return selectableZoom(value + steps, infrared);
-}
-
 QString formatFrameTimestamp(quint64 timestamp)
 {
     return QString::number(timestamp / 100000.0, 'f', 3);
@@ -222,43 +212,58 @@ MainWindow::MainWindow(QWidget *parent)
 
 
 
-    dialog_sett= new conn_settings;
+    dialog_sett = new conn_settings(this);
     connect(dialog_sett, &conn_settings::connect_to, this, &MainWindow::try_to_connect);
     connect(ui->actionSettings, &QAction::triggered, dialog_sett, &QWidget::show);
     connect(ui->actionInitialize_rotator, &QAction::triggered,[=]() {sender->sendCmd("init");});
 
     rtcp_receiver_RGB = new RtspReceiver(this);
-    connect(rtcp_receiver_RGB, &RtspReceiver::frameReady, ui->openGLWidget_RGB, &VideoWidget::setFrame);
-
+    rtcp_receiver_narrow = new RtspReceiver(this);
     rtcp_receiver_IR = new RtspReceiver(this);
-    connect(rtcp_receiver_IR, &RtspReceiver::frameReady, ui->openGLWidget_IR, &VideoWidget::setFrame);
-    connect(rtcp_receiver_RGB, &RtspReceiver::frameReady, this, [this](quint64, const QImage &frame) {
-        if (frame.isNull()) return;
-        m_rgbFramesReceived = qMin(2, m_rgbFramesReceived + 1);
-        m_rgbFrameAge.restart();
-        m_rgbSourceSize = frame.size();
+    ui->openGLWidget_RGB->setDigitalZoom(1.0);
+    ui->openGLWidget_IR->setDigitalZoom(1.0);
+    connect(rtcp_receiver_RGB, &RtspReceiver::frameReady, this, [this](quint64 ts, const QImage &frame) {
+        receiveRgbFrame(false, ts, frame);
     });
-    connect(rtcp_receiver_IR, &RtspReceiver::frameReady, this, [this](quint64, const QImage &frame) {
-        if (frame.isNull()) return;
+    connect(rtcp_receiver_narrow, &RtspReceiver::frameReady, this, [this](quint64 ts, const QImage &frame) {
+        receiveRgbFrame(true, ts, frame);
+    });
+    connect(rtcp_receiver_IR, &RtspReceiver::frameReady, this, [this](quint64 ts, const QImage &frame) {
+        if (frame.isNull() || m_playbackMode || m_shutdownStarted) return;
         m_irFramesReceived = qMin(2, m_irFramesReceived + 1);
         m_irFrameAge.restart();
+        ui->openGLWidget_IR->setFrame(ts, frame);
     });
     connect(rtcp_receiver_RGB, &QThread::finished, this, [this]() {
+        if (rtcp_receiver_RGB->isRunning()) return;
         m_rgbFramesReceived = 0;
-        m_rgbFrameAge.invalidate();
-        m_autoZoomSettingsSent.invalidate();
-        stopAutoZoom();
+        m_wideFrame = {};
+    });
+    connect(rtcp_receiver_narrow, &QThread::finished, this, [this]() {
+        if (rtcp_receiver_narrow->isRunning()) return;
+        m_narrowFrame = {};
+        if (m_usingNarrow && !m_playbackMode && !m_shutdownStarted) refreshRgbView();
     });
     connect(rtcp_receiver_IR, &QThread::finished, this, [this]() {
+        if (rtcp_receiver_IR->isRunning()) return;
         m_irFramesReceived = 0;
         m_irFrameAge.invalidate();
     });
+    // The third stream can come online later than the original two.
+    m_narrowRetry.setInterval(5000);
+    connect(&m_narrowRetry, &QTimer::timeout, this, [this]() {
+        if (!m_playbackMode && !m_shutdownStarted && !rtcp_receiver_narrow->isRunning())
+            rtcp_receiver_narrow->start();
+    });
+    m_zoomTimer.setTimerType(Qt::PreciseTimer);
+    m_zoomTimer.setInterval(16);
+    connect(&m_zoomTimer, &QTimer::timeout, this, &MainWindow::advanceZoom);
 
 
     sender = new CommandSender(this);
     m_aiSettingsDialog = new AISettingsDialog(this);
-    const QSettings aiSettings("config.ini", QSettings::IniFormat);
-    m_aiSettingsDialog->setPreset(aiSettings.value("ai/preset").toString());
+    const QSettings clientSettings("config.ini", QSettings::IniFormat);
+    m_aiSettingsDialog->setPreset(clientSettings.value("ai/preset").toString());
     m_aiPresetIndicator = new QLabel(this);
     m_aiPresetIndicator->setObjectName("ai_active_preset");
     statusBar()->addPermanentWidget(m_aiPresetIndicator);
@@ -269,7 +274,8 @@ MainWindow::MainWindow(QWidget *parent)
         auto *shortcut = new QShortcut(QKeySequence(key), window);
         shortcut->setAutoRepeat(false);
         connect(shortcut, &QShortcut::activated, this, [this, toggle]() {
-            if (!m_playbackMode && !m_shutdownStarted) (m_aiSettingsDialog->*toggle)();
+            if (!m_playbackMode && !m_shutdownStarted && ui->actionAISettings->isEnabled())
+                (m_aiSettingsDialog->*toggle)();
         });
     };
     for (auto *window : {static_cast<QWidget *>(this), static_cast<QWidget *>(m_aiSettingsDialog)}) {
@@ -309,7 +315,9 @@ MainWindow::MainWindow(QWidget *parent)
         const bool blocked=m_shutdownStarted || m_playbackMode || ui->alg_zoom->isChecked()
             || (m_interfaceLayout && m_interfaceLayout->isEditing());
         m_joystick->setZoomEnabled(!blocked && !m_manualZoom->active());
-        sender->sendZoomSpeed(camera,speed);
+        auto &zoom = camera == "ir_cam" ? m_irDigital : m_rgbDigital;
+        zoom.hold(speed);
+        startZoomAnimation();
     });
     for (auto entry : {qMakePair(ui->zoom_out_hold,-1),qMakePair(ui->zoom_in_hold,1)}) {
         connect(entry.first,&QPushButton::pressed,this,[this,direction=entry.second]() {
@@ -351,15 +359,15 @@ MainWindow::MainWindow(QWidget *parent)
     });
     connect(m_joystick, &JoystickController::zoomMotion, this, [this](int direction) {
         if (!joystickZoomCamera.isEmpty()) {
-            sender->sendZoomSpeed(joystickZoomCamera, 0);
+            (joystickZoomCamera == "ir_cam" ? m_irDigital : m_rgbDigital).stop();
             joystickZoomCamera.clear();
         }
         if (direction) {
-            if (ui->alg_zoom->isChecked()) return;
+            if (ui->alg_zoom->isChecked() || m_playbackMode || m_shutdownStarted) return;
             joystickZoomCamera = m_primaryInfrared ? "ir_cam" : "rgb_cam";
-            const double magnitude = qMax(0.01, (ui->zoom_speed_spin->value() - 1) / 7.0);
-            sender->sendZoomSpeed(joystickZoomCamera, direction * magnitude);
+            activeZoom().hold(direction);
         }
+        startZoomAnimation();
     });
     m_joystick->speedLimits = [this]() { return ui->controls->joystickSpeedLimits(); };
     m_joystick->inputAllowed = [this]() {
@@ -385,14 +393,19 @@ MainWindow::MainWindow(QWidget *parent)
     });
     connect(m_joystick, &JoystickController::controlStopped, this, [this]() { sender->sendCmd("stop"); });
 
-    connect(m_joystick, &JoystickController::zoomStep, this, [this](int steps) {
-        if (ui->alg_zoom->isChecked()) return;
-        const bool infrared = m_primaryInfrared;
-        const int value = steppedZoom(ui->zoom_spin->value(), steps, infrared);
-        if (value == ui->zoom_spin->value()) return;
-        setZoomSelection(value);
-        sender->sendZoom(infrared ? "ir_cam" : "rgb_cam", value);
-    });
+    const auto selectZoom = [this](double value) {
+        if (ui->alg_zoom->isChecked() || m_shutdownStarted || m_playbackMode
+                || (m_interfaceLayout && m_interfaceLayout->isEditing())) return;
+        m_manualZoom->release();
+        activeZoom().request(value);
+        setZoomSelection(activeZoom().target());
+        startZoomAnimation();
+    };
+    const auto stepZoom = [this,selectZoom](int steps) {
+        if (steps) selectZoom(ui->zoom_spin->value() + steps);
+    };
+    connect(m_joystick, &JoystickController::zoomStep, this, stepZoom);
+    connect(ui->controls, &motion_controller::send_zoom, this, stepZoom);
 
     for (VideoWidget* video : {ui->openGLWidget_RGB, ui->openGLWidget_IR}) {
         connect(video, &VideoWidget::mouseSteeringStarted, this, [this]() {
@@ -415,25 +428,14 @@ MainWindow::MainWindow(QWidget *parent)
         connect(video, &VideoWidget::mouseSteeringStopped, this, [this]() {
             sender->sendCmd("stop");
         });
-        connect(video, &VideoWidget::mouseZoomSteps, this, [this, video](int steps) {
-            if (ui->alg_zoom->isChecked()) return;
-            m_manualZoom->release();
-            const bool infrared = video == ui->openGLWidget_IR;
-            const int value = steppedZoom(ui->zoom_spin->value(), steps, infrared);
-            if (value == ui->zoom_spin->value()) return;
-            setZoomSelection(value);
-            sender->sendZoom(infrared ? "ir_cam" : "rgb_cam", value);
-        });
+        connect(video, &VideoWidget::mouseZoomSteps, this, stepZoom);
     }
 
-    const auto sendSelectedZoom = [this]() {
-        if (ui->alg_zoom->isChecked()) return;
-        m_manualZoom->release();
-        const QString camera = m_primaryInfrared
-                                    ? "ir_cam" : "rgb_cam";
-        sender->sendZoom(camera, ui->zoom_spin->value());
-    };
     ui->zoom_spin->setKeyboardTracking(false);
+    connect(ui->zoom_spin, &QDoubleSpinBox::valueChanged, this, selectZoom);
+    connect(ui->zoom_slider, &QSlider::valueChanged, this, [selectZoom](int value) {
+        selectZoom(value / 100.0);
+    });
 
     auto *applyFocusLimit = ui->apply_focus_near_limit;
     auto *autoFocus = ui->autofocus_toggle;
@@ -454,7 +456,7 @@ MainWindow::MainWindow(QWidget *parent)
         sender->sendUserUpdate(QJsonObject{{"rgb_cam", QJsonObject{{"autofocus", enabled}}}});
     });
     const auto sendFocusMotion = [this, autoFocus](int direction) {
-        if (direction && m_primaryInfrared) return;
+        if (direction && (m_primaryInfrared || !ui->focus_slider->isEnabled())) return;
         sender->sendUserUpdate(QJsonObject{{"rgb_cam", QJsonObject{{"focus_move", direction}}}});
         if (direction) {
             const QSignalBlocker blocker(autoFocus);
@@ -501,7 +503,8 @@ MainWindow::MainWindow(QWidget *parent)
 
 
     const auto updateZoomMode = [this]() {
-        stopAutoZoom();
+        m_rgbDigital.stop();
+        m_irDigital.stop();
         const bool automatic = ui->alg_zoom->isChecked();
         updateManualZoomControls();
         ui->joystick_zoom_mode->setEnabled(!automatic);
@@ -510,41 +513,23 @@ MainWindow::MainWindow(QWidget *parent)
         ui->zoom_speed_spin->setEnabled(!m_playbackMode);
         ui->zoom_slider->setEnabled(!automatic);
         ui->zoom_spin->setEnabled(!automatic);
-        updateAutoZoom(QJsonObject());
+        syncActiveCameraZoom();
     };
     connect(ui->alg_zoom, &QCheckBox::toggled, this, updateZoomMode);
     connect(ui->joystick_zoom_mode, &QComboBox::currentIndexChanged, this, updateZoomMode);
-    connect(ui->zoom_speed_spin, &QSpinBox::valueChanged, this, [this](int) { updateAutoZoom(QJsonObject()); });
+    ui->zoom_speed_spin->setValue(clientSettings.value("pref/digital_zoom_speed", 4).toInt());
+    connect(ui->zoom_speed_spin, &QSpinBox::valueChanged, this, [](int speed) {
+        QSettings("config.ini", QSettings::IniFormat).setValue("pref/digital_zoom_speed", speed);
+    });
     connect(ui->btn_follow, &QPushButton::toggled, this, [this](bool) {
         stopAutoZoom();
     });
     updateZoomMode();
 
-    connect(ui->controls, &motion_controller::send_zoom, this, [this, sendSelectedZoom](int move) {
-        if (ui->alg_zoom->isChecked()) return;
-        const bool infrared = m_primaryInfrared;
-        setZoomSelection(steppedZoom(ui->zoom_spin->value(), move, infrared));
-        sendSelectedZoom();
-    });
-
-    connect(ui->zoom_slider, &QSlider::valueChanged, this, [this](int value) {
-        const bool infrared = m_primaryInfrared;
-        const int selected = selectableZoom(value, infrared);
-        setZoomSelection(selected);
-    });
-    connect(ui->zoom_slider, &QSlider::sliderReleased, this, sendSelectedZoom);
-
-    connect(ui->zoom_spin, &QSpinBox::valueChanged, this, [this](int value) {
-        setZoomSelection(value);
-    });
-    connect(ui->zoom_spin, &QSpinBox::editingFinished, this, sendSelectedZoom);
-
     connect(this, &MainWindow::activeCameraChanged, this, [this](int) {
         m_joystick->suspend();
         syncActiveCameraZoom();
     });
-    syncActiveCameraZoom();
-
     recorder = new VideoRecorder(this);
     stream_rgb_recorder= new StreamRecorder(this);
     stream_ir_recorder= new StreamRecorder(this);
@@ -621,7 +606,10 @@ MainWindow::MainWindow(QWidget *parent)
     connect(UDP_receiver, &CommandReceiver::metaObjectsReceived,this, &MainWindow::cacheTelemetry);
     connect(UDP_receiver, &CommandReceiver::metaObjectsReceived, this,
             [this](const QJsonObject &packet) {
-        m_rgbZoom = packet.value("rgb").toObject().value("zoom").toDouble(0);
+        if (!m_haveLiveMetadata && (packet.contains("rgb") || packet.contains("ir"))) {
+            m_haveLiveMetadata = true;
+            syncActiveCameraZoom();
+        }
         const QJsonObject rgb = packet.value("rgb").toObject();
         const QJsonValue focus = rgb.value("focus_position");
         const qint64 reportId = rgb.value("focus_updated_ms").toInteger();
@@ -632,11 +620,9 @@ MainWindow::MainWindow(QWidget *parent)
         ui->focus_position_value->setText(focus.isDouble() && m_focusReportAge.isValid()
                 && m_focusReportAge.elapsed() < 5000
                 ? QString::number(focus.toInt()) : QString::fromUtf8("—"));
-        m_irZoom = packet.value("ir").toObject().value("zoom").toInt(0);
         const auto aiTest = packet.value("ai_test").toObject();
         interfaceUi->cb_ai_pose_test->setEnabled(aiTest.value("available").toBool());
         interfaceUi->cb_ai_pose_test->setChecked(aiTest.value("enabled").toBool());
-        syncActiveCameraZoom();
         updateAutoZoom(packet);
     });
     connect(ui->openGLWidget_RGB, &VideoWidget::set_meta_f_z,this,&MainWindow::update_meta);
@@ -680,7 +666,7 @@ MainWindow::MainWindow(QWidget *parent)
         QSettings prefs("config.ini",QSettings::IniFormat);
         prefs.setValue("pref/auto_zoom_min_percent",ui->auto_zoom_min_percent->value());
         prefs.setValue("pref/auto_zoom_max_percent",ui->auto_zoom_max_percent->value());
-        updateAutoZoom(QJsonObject());
+        stopAutoZoom();
     };
     connect(ui->auto_zoom_min_percent,&QSpinBox::valueChanged,this,[widthRangeChanged](int){widthRangeChanged(true);});
     connect(ui->auto_zoom_max_percent,&QSpinBox::valueChanged,this,[widthRangeChanged](int){widthRangeChanged(false);});
@@ -715,8 +701,8 @@ MainWindow::MainWindow(QWidget *parent)
     ui->joystick_zoom_mode->setCurrentIndex(1);
     ui->controls->restorePreferences(settings);
     const int zoomMode = settings.value("pref/joystick_zoom_mode", ui->joystick_zoom_mode->currentIndex()).toInt();
-    // if (zoomMode >= 0 && zoomMode < ui->joystick_zoom_mode->count())
-        // ui->joystick_zoom_mode->setCurrentIndex(zoomMode);
+    if (zoomMode >= 0 && zoomMode < ui->joystick_zoom_mode->count())
+        ui->joystick_zoom_mode->setCurrentIndex(zoomMode);
     m_joystick->setContinuousZoom(ui->joystick_zoom_mode->currentIndex() == 1);
     updateZoomMode();
     for (auto *video : {ui->openGLWidget_RGB,ui->openGLWidget_IR}) {
@@ -754,9 +740,32 @@ void MainWindow::updateManualZoomControls()
 void MainWindow::updateRgbOnlyControls()
 {
     const bool enabled=!m_primaryInfrared && !m_playbackMode;
-    for (auto *button : {ui->autofocus_toggle,ui->apply_focus_near_limit,ui->ir_cut_toggle})
-        button->setEnabled(enabled);
-    ui->focus_slider->setEnabled(enabled);
+    const bool focus = enabled && m_stationCapabilities.value("rgb_focus").toBool(true);
+    ui->autofocus_toggle->setEnabled(focus);
+    ui->apply_focus_near_limit->setEnabled(focus);
+    ui->focus_slider->setEnabled(focus);
+    ui->ir_cut_toggle->setEnabled(enabled && m_stationCapabilities.value("ir_cut").toBool(true));
+}
+
+void MainWindow::applyStationCapabilities(const QJsonObject &capabilities)
+{
+    // Existing Orins can omit the entire object or individual optional features.
+    if (m_stationCapabilities == capabilities) return;
+    m_stationCapabilities = capabilities;
+    updateRgbOnlyControls();
+    const bool presets = capabilities.value("ai_presets").toBool(true);
+    ui->actionAISettings->setEnabled(presets);
+    m_aiPresetIndicator->setVisible(presets);
+    if (!presets) {
+        m_aiPresetRetryTimer.stop();
+        m_requestedAiPreset.clear();
+        m_aiSettingsDialog->hide();
+    }
+    ui->btn_search->setEnabled(capabilities.value("sky_scan").toBool(true));
+    if (!capabilities.value("rgb_narrow").toBool(true)) {
+        m_narrowRetry.stop();
+        rtcp_receiver_narrow->stop();
+    }
 }
 
 void MainWindow::setupInterfaceLayoutEditor(QDialog *dialog)
@@ -861,11 +870,8 @@ void MainWindow::setupInterfaceLayoutEditor(QDialog *dialog)
             if (!m_playbackMode && !sender->main_ip.isEmpty() && sender->main_port>0)
                 sender->sendUserUpdate(QJsonObject{
                     {"ptz",QJsonObject{{"stop",true}}},
-                    {"rgb_cam",QJsonObject{{"auto_zoom",QJsonObject{{"enabled",false}}},
-                                          {"zoom_speed",0},{"focus_move",0}}},
-                    {"ir_cam",QJsonObject{{"auto_zoom",QJsonObject{{"enabled",false}}},
-                                         {"zoom_speed",0}}}});
-        } else if (!m_shutdownStarted) updateAutoZoom(QJsonObject());
+                    {"rgb_cam",QJsonObject{{"focus_move",0}}}});
+        }
     });
     connect(blocks,&QComboBox::currentIndexChanged,this,[this,blocks](int) {
         m_interfaceLayout->selectBlock(blocks->currentData().toString());
@@ -925,10 +931,8 @@ void MainWindow::shutdownAndSave()
     }
     closeTelemetryFile(m_interfaceTelemetry);
     recorder->stop();
-    rtcp_receiver_RGB->stop();
-    rtcp_receiver_IR->stop();
-    rtcp_receiver_RGB->wait();
-    rtcp_receiver_IR->wait();
+    sender->disconnectFromStation();
+    stopLiveVideo();
     if (m_streamChecker) {
         m_streamChecker->requestInterruption();
         m_streamChecker->wait();
@@ -980,7 +984,8 @@ void MainWindow::setAiPresetStatus(const QString &state, const QString &detail)
 
 void MainWindow::requestAiPreset(const QString &id)
 {
-    if (m_shutdownStarted || m_playbackMode || !AISettingsDialog::isValidPreset(id)) return;
+    if (m_shutdownStarted || m_playbackMode || !ui->actionAISettings->isEnabled()
+        || !AISettingsDialog::isValidPreset(id)) return;
     if (main_ip.isEmpty() || sender->main_port <= 0 || sender->isPlaybackBlocked()) {
         setAiPresetStatus(tr("Offline"), tr("Connect to the server before applying a preset."));
         return;
@@ -1024,31 +1029,119 @@ void MainWindow::updateAiPresetStatus(const QJsonObject &packet)
     }
 }
 
+void MainWindow::stopLiveVideo()
+{
+    m_narrowRetry.stop();
+    m_zoomTimer.stop();
+    const auto receivers = {rtcp_receiver_RGB, rtcp_receiver_narrow, rtcp_receiver_IR};
+    for (auto *receiver : receivers) receiver->stop();
+    for (auto *receiver : receivers) receiver->wait();
+    m_wideFrame = {};
+    m_narrowFrame = {};
+    m_usingNarrow = false;
+    m_rgbDigital.reset();
+    m_irDigital.reset();
+    m_haveLiveMetadata = false;
+    m_rgbFramesReceived = m_irFramesReceived = 0;
+    m_irFrameAge.invalidate();
+}
+
+void MainWindow::receiveRgbFrame(bool narrow, quint64 timestamp, const QImage &frame)
+{
+    if (m_shutdownStarted || m_playbackMode || frame.isNull()) return;
+    RgbFrame &latest = narrow ? m_narrowFrame : m_wideFrame;
+    latest.image = frame;
+    latest.timestamp = timestamp;
+    latest.age.restart();
+    if (!narrow) m_rgbFramesReceived = qMin(2, m_rgbFramesReceived + 1);
+    refreshRgbView(&latest);
+}
+
+void MainWindow::refreshRgbView(const RgbFrame *incoming)
+{
+    const double zoom = m_rgbDigital.value();
+    bool narrow = m_lenses.useNarrow(zoom, m_usingNarrow, m_narrowFrame.fresh());
+    // Never replace a live narrow picture with a missing wide frame.
+    if (!narrow && m_usingNarrow && !m_wideFrame.fresh() && m_narrowFrame.fresh())
+        narrow = true;
+    const bool switched = m_usingNarrow != narrow;
+    m_usingNarrow = narrow;
+    const auto &source = narrow ? m_narrowFrame : m_wideFrame;
+    if (!incoming || switched) {
+        const double native = narrow ? m_lenses.narrowRatio : 1.0;
+        ui->openGLWidget_RGB->setDigitalZoom(qMax(native, zoom), native, narrow);
+    }
+    if (incoming == &source || (switched && source.fresh()))
+        ui->openGLWidget_RGB->setFrame(source.timestamp, source.image);
+    if (switched && !m_primaryInfrared) syncActiveCameraZoom();
+}
+
+void MainWindow::resetStationTelemetry()
+{
+    // RTP timestamps and object IDs are local to the previous station.
+    applyStationCapabilities({});
+    m_telemetryPackets.clear();
+    m_streamTelemetryPackets.clear();
+    m_haveLiveMetadata = m_haveFollowingTelemetry = false;
+    focus_name.clear();
+    m_followCamera.clear();
+    m_focusCamera = m_primaryInfrared ? QStringLiteral("ir") : QStringLiteral("rgb");
+    m_focusReportId = 0;
+    m_focusReportAge.invalidate();
+    const QSignalBlocker followBlocker(ui->btn_follow), rangeBlocker(ui->btn_dist);
+    ui->btn_follow->setChecked(false);
+    ui->btn_follow->setEnabled(false);
+    ui->btn_follow->setText(tr("follow object"));
+    ui->btn_dist->setChecked(false);
+    ui->btn_dist->setText(tr("calculate distance"));
+    interfaceUi->cb_ai_pose_test->setChecked(false);
+    interfaceUi->cb_ai_pose_test->setEnabled(false);
+    for (auto *label : {ui->l_angle, ui->l_position, ui->l_gyro, ui->l_magnit, ui->l_fps, ui->focus_position_value})
+        label->setText(QStringLiteral("—"));
+    ui->controls->clearStationTelemetry();
+    for (auto *video : {ui->openGLWidget_RGB, ui->openGLWidget_IR}) {
+        video->clearStationTelemetry();
+        video->clearLiveFrames();
+        video->setDigitalZoom(1.0);
+    }
+    update_distance(0);
+}
+
 void MainWindow::try_to_connect(QStringList url_main)
 {
-    if (m_shutdownStarted || m_playbackMode) return;
-    ui->openGLWidget_RGB->clearRangeReading();
-    ui->openGLWidget_IR->clearRangeReading();
-    m_haveFollowingTelemetry = false;
+    if (m_shutdownStarted || m_playbackMode || url_main.size() < 5) return;
+    if (m_streamChecker || m_collectingStreamTelemetry || m_stoppingStream || recorder->isRecording()) {
+        statusBar()->showMessage(tr("Finish recording or wait for the stream check before reconnecting."), 6000);
+        return;
+    }
+    m_manualZoom->release();
+    m_joystick->suspend();
+    m_skyScanDialog->stopScan();
+    m_skyScanDialog->hide();
+    stopLiveVideo();
+    m_lenses = {dialog_sett->rgbSwitchZoom(), dialog_sett->rgbNarrowRatio()};
+    resetStationTelemetry();
+    syncActiveCameraZoom();
     m_aiPresetRetryTimer.stop();
     m_requestedAiPreset.clear();
     setAiPresetStatus(tr("Selected"), tr("Preset changes are sent automatically when connected."));
     sender->setPlaybackBlocked(false);
     UDP_receiver->setPlaybackBlocked(false);
     m_joystick->setEnabled(true);
-    m_rgbFramesReceived = m_irFramesReceived = 0;
-    m_rgbFrameAge.invalidate();
-    m_irFrameAge.invalidate();
     updateRecordingAvailability();
     main_ip=url_main[0];
     main_port=url_main[1].toInt();
     meta_port=url_main[2].toInt();
     rgb_port=url_main[3].toInt();
     ir_port=url_main[4].toInt();
+    const int narrowPort = url_main.value(5, QStringLiteral("5023")).toInt();
+    const QString narrowUrl = QString("rtsp://%1:%2%3")
+        .arg(main_ip).arg(narrowPort).arg(dialog_sett->rgbNarrowPath());
     rtcp_receiver_RGB->setUrl("rtsp://"+main_ip+":"+QString::number(rgb_port)+"/rgb");
-//    rtcp_receiver_RGB->setUrl("rtsp://admin:admin@192.168.26.108/cam/realmonitor?channel=1&subtype=0");
-//    rtcp_receiver_RGB->setUrl("rtsp://admin:admin@192.168.2.108:554");
     rtcp_receiver_RGB->start();
+    rtcp_receiver_narrow->setUrl(narrowUrl);
+    rtcp_receiver_narrow->start();
+    m_narrowRetry.start();
     rtcp_receiver_IR ->setUrl("rtsp://"+main_ip+":"+QString::number(ir_port)+"/ir");
     rtcp_receiver_IR->start();
 
@@ -1056,11 +1149,13 @@ void MainWindow::try_to_connect(QStringList url_main)
     qDebug()<<"update stream"<<"rtsp://"<<main_ip+":"+QString::number(ir_port);
     qDebug()<<"update meta"<<"UDP"<<main_ip<<url_main[1]<<url_main[2];
 
-    UDP_receiver->bind(main_ip,meta_port);
-    sender->sendAddress(main_ip,main_port);
-    m_autoZoomSettingsSent.invalidate();
-    updateAutoZoom(QJsonObject());
-    sender->sendIp();
+    if (!UDP_receiver->bind(main_ip,meta_port) || !sender->sendAddress(main_ip,main_port)
+            || !sender->sendIp()) {
+        sender->disconnectFromStation();
+        statusBar()->showMessage(tr("Could not open the UDP connection to %1. Check the network and ports.").arg(main_ip));
+        return;
+    }
+    statusBar()->clearMessage();
     sender->sendCmd("move_stab", ui->controls->stabilizationEnabled());
     sender->sendUserUpdate(QJsonObject{{"rgb_cam", QJsonObject{{"profile", "day"}}}});
     const QSignalBlocker irCutBlocker(ui->ir_cut_toggle);
@@ -1108,6 +1203,8 @@ void MainWindow::recordStreamTelemetryFrame(quint64 timestamp)
 
 void MainWindow::cacheTelemetry(const QJsonObject &packet)
 {
+    if (!m_playbackMode && !m_shutdownStarted && packet.value("capabilities").isObject())
+        applyStationCapabilities(packet.value("capabilities").toObject());
     updateFollowingStatus(packet);
     updateAiPresetStatus(packet);
     const QJsonObject rgb = packet.value("rgb").toObject();
@@ -1220,7 +1317,8 @@ QImage MainWindow::composeRecorderFrame(const QImage &rgbFrame)
     QImage frame = this->grab().toImage().convertToFormat(QImage::Format_RGB888);
     QPoint pos =ui->openGLWidget_RGB->mapTo(this,QPoint(0,0));
     QPainter painter(&frame);
-    const QImage renderedVideo = ui->openGLWidget_RGB->renderFrameForRecording(rgbFrame);
+    const QImage renderedVideo = ui->openGLWidget_RGB->renderFrameForRecording(
+        m_usingNarrow ? m_narrowFrame.image : rgbFrame);
     if (!renderedVideo.isNull())
         painter.drawImage(pos, renderedVideo);
     painter.end();
@@ -1338,38 +1436,73 @@ bool MainWindow::eventFilter(QObject *object, QEvent *event)
     return QMainWindow::eventFilter(object, event);
 }
 
-void MainWindow::sendAutoZoomSettings(bool enabled)
+void MainWindow::startZoomAnimation()
 {
-    if (m_playbackMode || sender->main_ip.isEmpty() || sender->main_port<=0) return;
-    const QString camera = ui->btn_follow->isChecked() && !m_followCamera.isEmpty()
-        ? m_followCamera : (m_primaryInfrared ? QStringLiteral("ir") : QStringLiteral("rgb"));
-    const auto settings = [this, enabled, &camera](const QString &source) {
-        return QJsonObject{{"auto_zoom", QJsonObject{{"enabled", enabled && camera == source},
-            {"speed",ui->zoom_speed_spin->value()},
-            {"min_percent",ui->auto_zoom_min_percent->value()},
-            {"max_percent",ui->auto_zoom_max_percent->value()}}}};
-    };
-    const QJsonObject update{{"rgb_cam", settings("rgb")}, {"ir_cam", settings("ir")}};
-    // Retry settings periodically for UDP reliability, not to pulse the camera.
-    if (update==m_autoZoomSettings && m_autoZoomSettingsSent.isValid()
-            && m_autoZoomSettingsSent.elapsed()<2000) return;
-    sender->sendUserUpdate(update);
-    m_autoZoomSettings=update;
-    m_autoZoomSettingsSent.start();
+    if (m_shutdownStarted || m_playbackMode) return;
+    if (!m_rgbDigital.moving() && !m_irDigital.moving()) {
+        m_zoomTimer.stop();
+        syncActiveCameraZoom();
+    } else if (!m_zoomTimer.isActive()) {
+        m_zoomClock.start();
+        m_zoomTimer.start();
+    }
+}
+
+void MainWindow::advanceZoom()
+{
+    // Bound the first step after a stalled UI so it cannot skip the transition.
+    const double seconds = qMin(0.1, m_zoomClock.restart() / 1000.0);
+    const int speed = ui->zoom_speed_spin->value();
+    const bool rgbChanged = m_rgbDigital.advance(seconds, speed);
+    const bool irChanged = m_irDigital.advance(seconds, speed);
+    if (rgbChanged) refreshRgbView();
+    if (irChanged) ui->openGLWidget_IR->setDigitalZoom(m_irDigital.value());
+    if (m_primaryInfrared ? irChanged : rgbChanged) syncActiveCameraZoom();
+    if (!m_rgbDigital.moving() && !m_irDigital.moving()) m_zoomTimer.stop();
 }
 
 void MainWindow::stopAutoZoom()
 {
-    sendAutoZoomSettings(false);
+    if (!ui->alg_zoom->isChecked()) return;
+    m_rgbDigital.stop();
+    m_irDigital.stop();
 }
 
 void MainWindow::updateAutoZoom(const QJsonObject &packet)
 {
-    if (m_playbackMode) return;
-    const bool enabled=ui->alg_zoom->isChecked() && !m_shutdownStarted
-        && !(m_interfaceLayout && m_interfaceLayout->isEditing())
-        && !packet.value("ai_test").toObject().value("enabled").toBool();
-    sendAutoZoomSettings(enabled);
+    if (!ui->alg_zoom->isChecked() || m_playbackMode || m_shutdownStarted) return;
+    stopAutoZoom();
+    if (!ui->btn_follow->isChecked() || m_followCamera.isEmpty()
+        || (m_interfaceLayout && m_interfaceLayout->isEditing())
+        || packet.value("ai_test").toObject().value("enabled").toBool()) return;
+
+    const bool ir = m_followCamera == "ir";
+    const auto target = packet.value("target").toObject();
+    const auto following = packet.value("following").toObject();
+    const int id = following.value("id").toInt(
+        target.value("camera").toString("rgb") == m_followCamera ? target.value("id").toInt(-1) : -1);
+    // Server boxes remain in wide RGB coordinates, including while viewing narrow.
+    const int width = ir ? ui->openGLWidget_IR->sourceSize().width() : m_wideFrame.image.width();
+    if (id < 0 || width <= 0) return;
+    const auto tracks = ai_metadata::entries(packet.value(ir ? "ai_ir" : "ai"));
+    for (const auto &item : tracks) {
+        const auto track = item.toObject();
+        if (track.value("id").toInt(-1) != id || !track.value("valid").toBool(true)) continue;
+        const auto box = track.value("box").toArray();
+        if (box.size() != 4) continue;
+        const double boxWidth = box.at(2).toDouble();
+        if (!(boxWidth > 0 && boxWidth <= width)) continue;
+        auto &zoom = ir ? m_irDigital : m_rgbDigital;
+        const int minimum = ui->auto_zoom_min_percent->value();
+        const int maximum = ui->auto_zoom_max_percent->value();
+        const double coverage = 100.0 * boxWidth / width;
+        const double displayed = coverage * zoom.value();
+        if (displayed < minimum || displayed > maximum) {
+            zoom.request((minimum + maximum) / (2.0 * coverage));
+            startZoomAnimation();
+        }
+        break;
+    }
 }
 
 void MainWindow::setPrimaryCamera(bool infrared)
@@ -1412,52 +1545,48 @@ void MainWindow::setPrimaryCamera(bool infrared)
             && m_focusCamera == (infrared ? "ir" : "rgb"));
 }
 
-void MainWindow::setZoomSelection(int value)
+void MainWindow::setZoomSelection(double value)
 {
-    const bool infrared = m_primaryInfrared;
-    const int selected = selectableZoom(value,infrared);
     const QSignalBlocker spinBlocker(ui->zoom_spin);
     const QSignalBlocker sliderBlocker(ui->zoom_slider);
-    ui->zoom_spin->setValue(selected);
-    ui->zoom_slider->setValue(selected);
+    ui->zoom_spin->setValue(value);
+    ui->zoom_slider->setValue(qRound(value * 100));
 }
 
 void MainWindow::syncActiveCameraZoom()
 {
-    const bool infrared = m_primaryInfrared;
-    const int maximum = infrared ? 6 : 50;
-    const int minimum = 1;
-    const int step = 1;
-    const QString cameraName = infrared ? "IR" : "RGB";
-    const double reportedZoom = infrared ? m_irZoom : m_rgbZoom;
-    const bool available = std::isfinite(reportedZoom) && reportedZoom >= 1
-            && reportedZoom <= (infrared ? 6 : 50);
-    const QSignalBlocker blocker(ui->zoom_slider);
+    const bool ir = m_primaryInfrared;
+    const auto &zoom = activeZoom();
+    const bool narrow = !ir && !m_playbackMode && m_usingNarrow;
+    const QString camera = ir ? QStringLiteral("IR")
+        : m_playbackMode ? QStringLiteral("RGB")
+        : narrow ? tr("RGB узкая") : tr("RGB широкая");
+    double current = narrow ? qMax(m_lenses.narrowRatio, zoom.value()) : zoom.value();
+    if (m_playbackMode) current = ir ? m_playbackIrZoom : m_playbackRgbZoom;
+    const QSignalBlocker sliderBlocker(ui->zoom_slider);
     const QSignalBlocker spinBlocker(ui->zoom_spin);
-    ui->zoom_slider->setRange(minimum, maximum);
-    ui->zoom_slider->setSingleStep(1);
-    ui->zoom_slider->setPageStep(1);
-    ui->zoom_slider->setTickInterval(1);
-
-    ui->zoom_spin->setRange(minimum, maximum);
-    ui->zoom_spin->setSingleStep(step);
-    ui->widget_cam_zoom->setTitle(tr("Cameras")+" "+cameraName);
-    // ui->widget_cam_zoom->setEnabled(available);
-    // ui->zoom_slider->setEnabled(available);
-    if (!available) {
-        setZoomSelection(ui->zoom_spin->value());
-        ui->zoom_info->setText(QString("%1: — / %2").arg(cameraName).arg(maximum));
+    ui->zoom_slider->setRange(100, qRound(zoom.maximum() * 100));
+    ui->zoom_slider->setSingleStep(10);
+    ui->zoom_slider->setPageStep(100);
+    ui->zoom_spin->setRange(1.0, zoom.maximum());
+    const bool waitingForNarrow = !ir && !m_playbackMode && !narrow && current >= m_lenses.switchZoom;
+    ui->widget_cam_zoom->setTitle(tr("Cameras") + " " + camera);
+    ui->zoom_info->setToolTip(waitingForNarrow
+        ? tr("Нет свежих кадров с узкоугольной камеры. Показывается широкоугольная.")
+        : tr("Текущий масштаб изображения"));
+    if (!std::isfinite(current) || current < 1.0 || current > zoom.maximum()) {
+        ui->zoom_info->setText(QStringLiteral("—"));
         return;
     }
-    const double cameraZoom = qBound(1.0, reportedZoom, infrared ? 6.0 : 50.0);
-    if (!ui->zoom_slider->isSliderDown() && !ui->zoom_spin->hasFocus()
-            && !ui->openGLWidget_RGB->mouseSteeringActive()
-            && !ui->openGLWidget_IR->mouseSteeringActive()) {
-        setZoomSelection(qRound(cameraZoom));
-    }
-    ui->zoom_info->setText(QString("%1: %2 | %3").arg(cameraName).arg(cameraZoom)
-                         .arg(QString("%1–%2").arg(minimum).arg(maximum)));
-    if (!m_playbackMode) emit update_zoom(cameraZoom);
+    // During a preset move keep the requested value editable. The label always
+    // shows the effective magnification, including the fixed narrow lens.
+    const bool continuous = m_manualZoom->active() || !joystickZoomCamera.isEmpty()
+        || ui->alg_zoom->isChecked() || m_playbackMode;
+    if (!ui->zoom_slider->isSliderDown())
+        setZoomSelection(continuous ? current : zoom.target());
+    ui->zoom_info->setText(locale().toString(current, 'f', 2)
+                           + (waitingForNarrow ? QStringLiteral("× ⚠") : QStringLiteral("×")));
+    if (!m_playbackMode && m_haveLiveMetadata) emit update_zoom(current);
 }
 
 void MainWindow::update_meta(quint64 frame, int zoom)
@@ -1574,6 +1703,7 @@ void MainWindow::selectTargetAtCrosshair()
 
 void MainWindow::selectAndFollowTarget(const QString &key)
 {
+    if (m_primaryInfrared && !m_stationCapabilities.value("ir_tracking").toBool(true)) return;
     const auto &objects = m_primaryInfrared ? ir_storage : storage;
     if (m_shutdownStarted || m_playbackMode
         || (m_interfaceLayout && m_interfaceLayout->isEditing())
@@ -1614,7 +1744,8 @@ void MainWindow::on_btn_follow_clicked(bool checked)
     if (!checked) { stopFollowing(); return; }
     if (m_interfaceLayout && m_interfaceLayout->isEditing()) return;
     const auto &objects = m_focusCamera == "ir" ? ir_storage : storage;
-    if (focus_name.isEmpty() || !objects.contains(focus_name)
+    if ((m_primaryInfrared && !m_stationCapabilities.value("ir_tracking").toBool(true))
+        || focus_name.isEmpty() || !objects.contains(focus_name)
         || m_focusCamera != (m_primaryInfrared ? "ir" : "rgb")) {
         const QSignalBlocker blocker(ui->btn_follow);
         ui->btn_follow->setChecked(false);
@@ -1624,7 +1755,6 @@ void MainWindow::on_btn_follow_clicked(bool checked)
     m_followCamera = m_focusCamera;
     ui->btn_follow->setText(tr("unfollow object"));
     sender->sendTarget(objects.value(focus_name).id,ui->f_count->value(),0,QPointF(),QPoint(),m_followCamera);
-    updateAutoZoom(QJsonObject());
 }
 
 void MainWindow::stopFollowing()
@@ -1696,8 +1826,8 @@ bool MainWindow::bothVideoStreamsLive() const
 {
     return rtcp_receiver_RGB->isRunning() && rtcp_receiver_IR->isRunning()
             && m_rgbFramesReceived >= 2 && m_irFramesReceived >= 2
-            && m_rgbFrameAge.isValid() && m_irFrameAge.isValid()
-            && m_rgbFrameAge.elapsed() <= 1500 && m_irFrameAge.elapsed() <= 1500;
+            && m_wideFrame.age.isValid() && m_irFrameAge.isValid()
+            && m_wideFrame.age.elapsed() <= 1500 && m_irFrameAge.elapsed() <= 1500;
 }
 
 void MainWindow::updateRecordingAvailability()

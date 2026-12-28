@@ -29,6 +29,88 @@ VideoWidget::VideoWidget(QWidget *parent)
     });
 }
 
+void VideoWidget::setDigitalZoom(double totalZoom, double nativeRatio, bool narrow)
+{
+    if (!std::isfinite(totalZoom) || !std::isfinite(nativeRatio)) return;
+    totalZoom = qBound(1.0, totalZoom, 50.0);
+    const double crop = totalZoom / qBound(1.0, nativeRatio, totalZoom);
+    const bool changedSource = narrow != m_narrow;
+    if (m_digitalZoom && !changedSource && qFuzzyCompare(totalZoom, m_totalZoom)
+        && qFuzzyCompare(crop, m_cropZoom)) return;
+    m_digitalZoom = true;
+    m_totalZoom = totalZoom;
+    m_cropZoom = crop;
+    m_narrow = narrow;
+    if (m_playbackMode) return;
+    zoom = 1;
+    if (changedSource) clearLiveFrames();
+    else update();
+}
+
+void VideoWidget::clearLiveFrames()
+{
+    if (m_playbackMode) return;
+    // Each new source has an independent RTP clock. Only the wide RGB
+    // camera has matching image coordinates in the server RGB telemetry.
+    m_frameQueue.clear();
+    m_frame_time = d_frame_time = 0;
+    curr_size = {};
+    m_displayFrame = {};
+    temp_image = {};
+    main_obj = target_obj = {};
+    target_angles_valid = target_pixels_valid = false;
+    if (m_storage) m_storage->clear();
+    emit update_list();
+    update();
+}
+
+QRectF VideoWidget::sourceCrop(const QSize &frameSize) const
+{
+    const QSizeF full(frameSize);
+    const QSizeF visible = full / (digitalZoomEnabled() ? m_cropZoom : 1.0);
+    return QRectF(QPointF((full.width() - visible.width()) / 2,
+                          (full.height() - visible.height()) / 2), visible);
+}
+
+QTransform VideoWidget::sourceToDisplay() const
+{
+    const QRectF crop = sourceCrop(curr_size);
+    if (crop.isEmpty()) return {};
+    QTransform transform;
+    transform.scale(width() / crop.width(), height() / crop.height());
+    transform.translate(-crop.x(), -crop.y());
+    return transform;
+}
+
+QRect VideoWidget::projectionRect() const
+{
+    // Project through the fixed 1x lens onto a virtual, enlarged canvas.
+    // This retains pixel precision for inverse projection at high zoom.
+    if (!digitalZoomEnabled()) return rect();
+    const int dx = qRound(width() * (m_totalZoom - 1.0) / 2);
+    const int dy = qRound(height() * (m_totalZoom - 1.0) / 2);
+    return rect().adjusted(-dx, -dy, dx, dy);
+}
+
+QPointF VideoWidget::visibleFieldOfView() const
+{
+    const bool rgb = objectName().contains("RGB");
+    if (!digitalZoomEnabled())
+        return cameraFieldOfView(zoom, curr_size.isEmpty() ? size() : curr_size, rgb);
+    const QRect projection = projectionRect();
+    const QPoint edge = QPoint(width(), 0) - projection.topLeft();
+    return 2.0 * localToGlobal({}, edge, zoom, projection.size(), rgb, curr_size);
+}
+
+void VideoWidget::drawVideo(QPainter *painter, const QImage &frame) const
+{
+    if (frame.isNull()) return;
+    painter->save();
+    if (digitalZoomEnabled()) painter->setRenderHint(QPainter::SmoothPixmapTransform);
+    painter->drawImage(QRectF(rect()), frame, sourceCrop(frame.size()));
+    painter->restore();
+}
+
 QJsonObject VideoWidget::recordingTelemetrySnapshot(quint64 videoTimestamp) const
 {
     QMutexLocker locker(&m_recordingTelemetryMutex);
@@ -55,7 +137,7 @@ QImage VideoWidget::renderFrameForRecording(const QImage &frame)
     QImage result(size(), QImage::Format_RGB888);
     result.fill(Qt::black);
     QPainter painter(&result);
-    painter.drawImage(result.rect(), frame);
+    drawVideo(&painter, frame);
     paint_overlay(&painter);
     if (m_storage)
         paint_ai_objs(&painter, m_storage->values());
@@ -101,8 +183,8 @@ void VideoWidget::paintPreviewComposite(QPainter *painter,const QImage &frame)
             painter->translate(origin);
             painter->setClipRect(video->rect(),Qt::IntersectClip);
             const QImage &background=video->clear_image ? video->temp_image : video->m_displayFrame;
-            if (video->zoom!=-1) {
-                if (!background.isNull()) painter->drawImage(video->rect(),background);
+            if (video->zoom != -1 && !background.isNull()) {
+                video->drawVideo(painter, background);
                 video->paintDisplayOverlays(painter);
             }
             else { video->paintMouseSteering(painter); video->paintPreviewBorder(painter); }
@@ -117,7 +199,7 @@ void VideoWidget::paintPreviewComposite(QPainter *painter,const QImage &frame)
     layer.fill(Qt::black);
     {
         QPainter canvas(&layer);
-        if (!frame.isNull()) canvas.drawImage(rect(),frame);
+        drawVideo(&canvas, frame);
         if (zoom!=-1) paintDisplayOverlays(&canvas);
         else { paintMouseSteering(&canvas); paintPreviewBorder(&canvas); }
     }
@@ -344,8 +426,10 @@ void VideoWidget::paintMouseSteering(QPainter* painter)
 
 void VideoWidget::onImageClicked(QPoint p)
 {
-    QPointF coef = QPointF(width()  / double(curr_size.width()), height() / double(curr_size.height()));
-    click_pos = localToGlobal(ptz_angle,p,zoom,size(),this->objectName().contains("RGB"),curr_size);
+    if (digitalZoomEnabled() && curr_size.isEmpty()) return;
+    const QRect projection = projectionRect();
+    click_pos = localToGlobal(ptz_angle, p - projection.topLeft(), zoom, projection.size(),
+                              objectName().contains("RGB"), curr_size);
         //emit moveTestToCommand(click_pos);
     qDebug()<<this->objectName()<<click_pos<<ptz_angle;
     emit moveToCommand(click_pos);
@@ -383,6 +467,13 @@ void VideoWidget::setFrame(quint64 time,const QImage& img)
     }
 //    if(this->objectName()=="openGLWidget_RGB")qDebug()<<"setFrame "<<QString::number(time/100000.0,'d',3)<<m_frameQueue.length();
     QMutexLocker locker(&m_queueMutex);
+    if (narrowActive()) {
+        m_displayFrame = img;
+        update();
+        return;
+    }
+    if (digitalZoomEnabled() && m_displayFrame.isNull())
+        m_displayFrame = img;
     m_frameQueue.enqueue(qf);
 
     if (m_frame_time != 0) {
@@ -433,7 +524,6 @@ void VideoWidget::setMeta(const QJsonObject &obj)
     m_aiPoseTest = aiTest.value("enabled").toBool();
     m_aiTestAzimuth = aiTest.value("azimuth").toDouble();
     const bool rgbCamera=objectName().contains("RGB");
-    QJsonArray ai =ai_metadata::entries(obj.value(rgbCamera ? "ai" : "ai_ir"));
     metaCounter++;
 
     QJsonObject camera;
@@ -442,13 +532,13 @@ void VideoWidget::setMeta(const QJsonObject &obj)
     }else{
         camera =obj["ir"].toObject();
     }
-    m_frame_time = camera["ts"].toInteger();
+    if (!narrowActive()) m_frame_time = camera["ts"].toInteger();
 //    qDebug()<<"setMeta "<<QString::number(m_frame_time/90000.0,'d',3)<<obj;
 //    qDebug()<<"setMeta  "<<debugFrameQueue().contains(QString::number(m_frame_time,'d',0))
 //           <<QString::number(m_frame_time,'d',0)<<"|"<<debugFrameQueue()<<"||"
 //          <<(debugFrameQueue().split(' ').last().toLongLong()-m_frame_time)/100000.0;
 
-    zoom=camera["zoom"].toDouble();
+    zoom = digitalZoomEnabled() ? 1 : int(camera["zoom"].toDouble());
     QJsonObject station =obj["st"].toObject();
 
     QJsonArray st_ang=station["gyro"].toArray();
@@ -488,7 +578,7 @@ void VideoWidget::setMeta(const QJsonObject &obj)
 
     QJsonObject target = obj.value("target").toObject();
     const QString targetCamera=target.contains("camera") ? target.value("camera").toString() : QStringLiteral("rgb");
-    if (targetCamera != (rgbCamera ? QStringLiteral("rgb") : QStringLiteral("ir"))) target={};
+    if (narrowActive() || targetCamera != (rgbCamera ? QStringLiteral("rgb") : QStringLiteral("ir"))) target={};
     QJsonArray angle_coor=target["a_pos"].toArray();
     const auto validPair=[](const QJsonArray &values) {
         return values.size()==2 && values[0].isDouble() && values[1].isDouble()
@@ -507,7 +597,8 @@ void VideoWidget::setMeta(const QJsonObject &obj)
 
 
     QMutexLocker locker(&m_queueMutex);
-    work_with_storage(ai);
+    if (!narrowActive())
+        work_with_storage(ai_metadata::entries(obj.value(rgbCamera ? "ai" : "ai_ir")));
     if (!m_playbackMode) {
         QMutexLocker snapshotLock(&m_recordingTelemetryMutex);
         m_recordingTelemetry=obj;
@@ -518,22 +609,37 @@ void VideoWidget::setMeta(const QJsonObject &obj)
     emit update_list();
 }
 
+void VideoWidget::clearStationTelemetry()
+{
+    // Unlike a switch between lenses, a station change invalidates all metadata.
+    clearRangeReading();
+    st_dist = -1;
+    st_angle = st_pos = st_mag = {};
+    ptz_angle = ptz_speed = {};
+    target_angle_offset = {};
+    m_aiPoseTest = false;
+    m_aiTestAzimuth = 0;
+    QMutexLocker snapshotLock(&m_recordingTelemetryMutex);
+    m_recordingTelemetry = {};
+    m_recordingTelemetryReceivedMs = -1;
+    m_recordingCamera.clear();
+}
+
 void VideoWidget::setPlaybackMode(bool enabled)
 {
     if (m_playbackMode == enabled) return;
     stopMouseSteering();
     m_playbackMode = enabled;
-    clearRangeReading();
-    {
-        QMutexLocker snapshotLock(&m_recordingTelemetryMutex);
-        m_recordingTelemetry={};
-        m_recordingTelemetryReceivedMs=-1;
-    }
+    clearStationTelemetry();
     if (enabled) {
         m_liveStorage = m_storage;
         m_storage = &m_playbackStorage;
     } else {
         m_storage = m_liveStorage;
+        if (m_digitalZoom) {
+            zoom = 1;
+            if (m_storage) m_storage->clear();
+        }
     }
     m_playbackStorage.clear();
     m_frameQueue.clear(); m_displayFrame = {}; temp_image = {};
@@ -638,15 +744,15 @@ void VideoWidget::update_storage(Detection obj){
 QString VideoWidget::targetAtCrosshair() const
 {
     if (!m_storage || curr_size.isEmpty() || !m_overlaysEnabled) return {};
-    const QPoint center(curr_size.width()/2,curr_size.height()/2);
+    const QRectF crop = sourceCrop(curr_size);
     QString best;
     double bestDistance=std::numeric_limits<double>::infinity();
     for (auto it=m_storage->cbegin();it!=m_storage->cend();++it) {
         const auto &det=it.value();
         if (!selectableDetection(det)) continue;
-        const QPointF delta=QPointF(det.box.center())-QPointF(center);
-        if (qAbs(delta.x())>curr_size.width()*m_selectionX/100.0
-            || qAbs(delta.y())>curr_size.height()*m_selectionY/100.0) continue;
+        const QPointF delta = QRectF(det.box).center() - crop.center();
+        if (qAbs(delta.x()) > crop.width() * m_selectionX / 100.0
+            || qAbs(delta.y()) > crop.height() * m_selectionY / 100.0) continue;
         const double distance=delta.x()*delta.x()+delta.y()*delta.y();
         if (distance<bestDistance) { best=it.key(); bestDistance=distance; }
     }
@@ -655,7 +761,7 @@ QString VideoWidget::targetAtCrosshair() const
 
 bool VideoWidget::selectableDetection(const Detection &det) const
 {
-    if (det.id<0 || det.old>=DETECTION_RETENTION_FRAMES || det.box.isEmpty()
+    if (narrowActive() || det.id<0 || det.old>=DETECTION_RETENTION_FRAMES || det.box.isEmpty()
         || !det.box.intersects(QRect(QPoint(0,0),curr_size))) return false;
     if (m_hideOtherDetectionsWhileFollowing && target_obj.id>=0 && det.id!=target_obj.id) return false;
     // Match the object visibility switches used by paint_ai_objs.
@@ -668,8 +774,7 @@ QString VideoWidget::targetAtPosition(const QPointF &widgetPosition) const
 {
     if (!m_storage || curr_size.isEmpty() || size().isEmpty() || !m_overlaysEnabled
         || !QRectF(rect()).contains(widgetPosition)) return {};
-    const QPointF sourcePosition(widgetPosition.x()*curr_size.width()/width(),
-                                 widgetPosition.y()*curr_size.height()/height());
+    const QPointF sourcePosition = sourceToDisplay().inverted().map(widgetPosition);
     QString best;
     double bestDistance=std::numeric_limits<double>::infinity();
     for (auto it=m_storage->cbegin();it!=m_storage->cend();++it) {
@@ -702,7 +807,7 @@ void VideoWidget::paintGL()
     glClear(GL_COLOR_BUFFER_BIT);
     QPainter painter(this);
     const bool fadedPreview=m_previewMode && effectiveVideoOpacity()<1.0;
-    if(zoom==-1) {
+    if (zoom == -1 || (digitalZoomEnabled() && curr_size.isEmpty())) {
         if (fadedPreview) paintPreviewComposite(&painter,{});
         else { paintMouseSteering(&painter); paintPreviewBorder(&painter); }
         updatePreviewUnderlays();
@@ -718,11 +823,11 @@ void VideoWidget::paintGL()
         frame=&m_displayFrame;
     }
     if (fadedPreview) paintPreviewComposite(&painter,*frame);
-    else if (!frame->isNull()) painter.drawImage(rect(),*frame);
+    else drawVideo(&painter, *frame);
 
     paintCounter++;
     if(this->objectName().contains("RGB")){
-        emit set_meta_f_z(m_frame_time,zoom);
+        emit set_meta_f_z(narrowActive() ? d_frame_time : m_frame_time, zoom);
         emit set_meta_a_p_g_m(ptz_angle,st_pos,st_angle,st_mag);
         emit set_meta_d(st_dist);
     }
@@ -757,15 +862,18 @@ void VideoWidget::paint_overlay(QPainter* painter)
     if (!m_overlaysEnabled) return;
     if(show_aim){
         draw_aim(painter,QPoint(rect().width() /2,rect().height()/2));
-        draw_test_marker(painter, ptz_angle, QPoint(0,0), zoom, size(), this->objectName().contains("RGB"));
-        draw_test_marker(painter, ptz_angle, click_pos, zoom, size(), this->objectName().contains("RGB"));
+        draw_test_marker(painter, QPoint(0,0));
+        draw_test_marker(painter, click_pos);
         drawMotionVector(painter,ptz_speed);
     }
 
     if(show_text)draw_text(painter);
-    if(show_degree){
-        draw_azimuth_scale(painter,ptz_angle.x(),zoom);
-        drawPitchScale(painter,ptz_angle.y(),zoom);
+    if(show_degree && !size().isEmpty()){
+        const QPointF fov = visibleFieldOfView();
+        if (std::isfinite(fov.x()) && fov.x() > 0)
+            draw_azimuth_scale(painter,ptz_angle.x(),fov.x());
+        if (std::isfinite(fov.y()) && fov.y() > 0)
+            drawPitchScale(painter,ptz_angle.y(),fov.y());
     }
     if (m_precisionMode && !m_precisionIcon.isNull())
         painter->drawImage(QRect(width()/2-24, height()/2+84, 48, 48), m_precisionIcon);
@@ -779,8 +887,14 @@ void VideoWidget::draw_text(QPainter * painter)
     font.setWeight(QFont::Bold);
     painter->setFont(font);
     painter->setPen(QPen(green_overlay, 2));
-    drawOverlayText(painter, 10, 30,  QString("ZOOM :%1 x").arg(zoom, 3));
-    drawOverlayText(painter, 10, 50,  QString("FOCUS:%1 mm").arg(zoom*6, 3));
+    if (digitalZoomEnabled()) {
+        drawOverlayText(painter, 10, 30, QString("ZOOM :%1 x").arg(m_totalZoom, 0, 'f', 2));
+        if (objectName().contains("RGB"))
+            drawOverlayText(painter, 10, 50, narrowActive() ? tr("RGB узкоугольная") : tr("RGB широкоугольная"));
+    } else {
+        drawOverlayText(painter, 10, 30, QString("ZOOM :%1 x").arg(zoom, 3));
+        drawOverlayText(painter, 10, 50, QString("FOCUS:%1 mm").arg(zoom*6, 3));
+    }
     if (m_aiPoseTest)
         drawOverlayText(painter, 10, 75, QString("AI TEST AZ: %1° (+3°/s)").arg(qRound(m_aiTestAzimuth)));
     painter->setFont(fontMin);
@@ -788,7 +902,8 @@ void VideoWidget::draw_text(QPainter * painter)
     drawOverlayText(painter, 10, 136, QString("PPS: %1").arg(pps, 3,'d',1));
     drawOverlayText(painter, 10, 152, QString("DPS: %1").arg(dps, 3,'d',1));
 
-    drawOverlayText(painter, 10, 180, QString("TS : %1").arg(m_frame_time/100000.0, 9,'d',3));
+    const quint64 timestamp = narrowActive() ? d_frame_time : m_frame_time;
+    drawOverlayText(painter, 10, 180, QString("TS : %1").arg(timestamp/100000.0, 9,'d',3));
 
     drawOverlayText(painter, QRect(0, height()/2+45, width(), painter->fontMetrics().height()+4),
                       Qt::AlignCenter, rangeText(1));
@@ -815,7 +930,8 @@ void VideoWidget::draw_aim(QPainter * painter,QPoint aim,QPointF coef, QColor co
 
 void VideoWidget::paint_ai_objs(QPainter * painter, QVector<Detection> objects)
 {
-    if (!m_overlaysEnabled) return;
+    if (!m_overlaysEnabled || narrowActive() || curr_size.isEmpty()) return;
+    const QTransform transform = sourceToDisplay();
     for (const Detection& det : objects)
     {
         if (m_hideOtherDetectionsWhileFollowing && target_obj.id>=0 && det.id!=target_obj.id) continue;
@@ -827,7 +943,8 @@ void VideoWidget::paint_ai_objs(QPainter * painter, QVector<Detection> objects)
         if(det.classname==4 && !motion_mans)continue;
         if(det.old>=DETECTION_RETENTION_FRAMES)continue;
 
-        QRect r(int(det.box.x()),int(det.box.y()),int(det.box.width()),int(det.box.height()) );
+        const QRectF r = transform.mapRect(QRectF(det.box));
+        if (!r.intersects(QRectF(rect()))) continue;
         QColor color;
         if(det.classname==0)color=Qt::red;
         else if(det.classname==1)color=Qt::black;
@@ -840,25 +957,23 @@ void VideoWidget::paint_ai_objs(QPainter * painter, QVector<Detection> objects)
         if(target_obj.id!=-1 && det.id==target_obj.id) pen_size=4;
         painter->setPen(QPen(color,pen_size));
 
-        painter->drawRect(QRect (r.topLeft().x()*det.display_coef.x(), r.topLeft().y()*det.display_coef.y(),
-                                 r.width()*det.display_coef.x(), r.height()*det.display_coef.y()));
+        painter->drawRect(r);
 
         QString label = QString("%1 %2 (p:%3)").arg(det.classname==-1?"move":m_objectNames.value(det.classname)).arg(det.id).arg(det.prec, 0, 'f', 2);
         QFontMetrics fm = painter->fontMetrics();
         int textHeight = fm.height();
-        drawOverlayText(painter, QPointF(r.bottomLeft().x()*det.display_coef.x(),r.bottomLeft().y()*det.display_coef.y()) + QPoint(0, textHeight), label);
+        drawOverlayText(painter, r.bottomLeft() + QPointF(0, textHeight), label);
     }
 }
 
 void VideoWidget::paintTarget(QPainter *painter)
 {
-    if (!m_overlaysEnabled || !m_predictionCirclesVisible || target_obj.id<0 || curr_size.isEmpty() || size().isEmpty()) return;
+    if (!m_overlaysEnabled || narrowActive() || !m_predictionCirclesVisible || target_obj.id<0 || curr_size.isEmpty() || size().isEmpty()) return;
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing);
     painter->setBrush(Qt::NoBrush);
     if (target_pixels_valid) {
-        const QPointF p(target_obj.pixel_center.x()*width()/curr_size.width(),
-                        target_obj.pixel_center.y()*height()/curr_size.height());
+        const QPointF p = sourceToDisplay().map(target_obj.pixel_center);
         painter->setPen(QPen(QColor(255,50,50,220),2));
         painter->drawEllipse(p,30,30);
         painter->drawLine(p+QPointF(-4,0),p+QPointF(4,0));
@@ -868,7 +983,8 @@ void VideoWidget::paintTarget(QPainter *painter)
     }
     if (target_angles_valid) {
         const bool rgb=objectName().contains("RGB");
-        const QPoint p=target_coordinates::pixels(target_angle_offset,zoom,size(),curr_size,rgb);
+        const QRect projection = projectionRect();
+        const QPoint p = projection.topLeft() + target_coordinates::pixels(target_angle_offset, zoom, projection.size(), curr_size, rgb);
         const QPoint source=target_coordinates::pixels(target_angle_offset,zoom,curr_size,curr_size,rgb);
         painter->setPen(QPen(QColor(50,230,80,220),2));
         painter->drawEllipse(QPointF(p),22,22);

@@ -26,6 +26,9 @@ class VideoWidget : public QOpenGLWidget, protected QOpenGLFunctions
 public:
     explicit VideoWidget(QWidget* parent = nullptr);
     QSize sourceSize() const { return curr_size; }
+    void setDigitalZoom(double totalZoom, double nativeRatio = 1.0, bool narrow = false);
+    void clearLiveFrames();
+    void clearStationTelemetry();
     QString rangeText(int decimals = 3) const { return m_rangeReading.text(decimals, !m_playbackMode); }
     void clearRangeReading() { m_rangeReading = RangeReading(); }
     QString targetAtCrosshair() const;
@@ -119,6 +122,17 @@ private:
     void paintPreviewBorder(QPainter *painter);
     void paintDisplayOverlays(QPainter *painter);
     void paintPreviewComposite(QPainter *painter,const QImage &frame);
+    void drawVideo(QPainter *painter, const QImage &frame) const;
+    QRectF sourceCrop(const QSize &frameSize) const;
+    QTransform sourceToDisplay() const;
+    QRect projectionRect() const;
+    QPointF visibleFieldOfView() const;
+    bool digitalZoomEnabled() const { return m_digitalZoom && !m_playbackMode; }
+    bool narrowActive() const { return digitalZoomEnabled() && m_narrow; }
+    bool m_digitalZoom = false;
+    bool m_narrow = false;
+    double m_totalZoom = 1.0;
+    double m_cropZoom = 1.0;
     void updatePreviewUnderlays();
     bool m_previewBorder = false;
     bool m_previewMode = false;
@@ -223,10 +237,12 @@ private:
         painter->drawLine(p2.x(),p1.y(),p2.x(),p2.y());
         painter->restore();
     }
-    void draw_test_marker(QPainter* painter,  QVector2D camera_angle, QPointF marker_angle, int zoom, QSize image_size, const bool type, QColor col=QColor(0xdd, 0, 0xdd, 0xaa)){
-        QPoint p = globalToLocal( camera_angle, marker_angle, zoom, image_size, type,curr_size);
-        if(p.x() < -100 || p.x() > image_size.width()+100) return;
-        if(p.y() < -100 || p.y() > image_size.height()+100) return;
+    void draw_test_marker(QPainter* painter, QPointF marker_angle, QColor col=QColor(0xdd, 0, 0xdd, 0xaa)){
+        const QRect projection = projectionRect();
+        const QPoint p = projection.topLeft() + globalToLocal(ptz_angle, marker_angle, zoom,
+            projection.size(), objectName().contains("RGB"), curr_size);
+        if(p.x() < -100 || p.x() > width()+100) return;
+        if(p.y() < -100 || p.y() > height()+100) return;
         painter->save();
         painter->setPen(QPen(col,2));
         int r = 25;
@@ -307,13 +323,12 @@ private:
         painter->drawText(bounds, flags, text);
     }
 
-    void draw_azimuth_scale(QPainter *painter,double headingDeg,double zoom)
+    void draw_azimuth_scale(QPainter *painter,double headingDeg,double hfov)
     {
         const int y=12;
         const int scaleWidth=width()*0.8;
         const int centerX=width()/2;
         const int leftX=centerX-scaleWidth/2;
-        const double hfov=cameraFieldOfView(qRound(zoom),curr_size.isEmpty()?size():curr_size,objectName().contains("RGB")).x();
         const double halfFov=hfov*0.5;
 
         painter->setPen(QPen(green_overlay,2));
@@ -377,14 +392,13 @@ private:
         drawOverlayText(painter, headingRect, Qt::AlignCenter, heading);
     }
 
-    void drawPitchScale(QPainter *painter,double pitchDeg,double zoom)
+    void drawPitchScale(QPainter *painter,double pitchDeg,double vfov)
     {
         QFontMetrics fm(painter->font());
         const int x=width()-14;
         const int scaleHeight=height()*0.8;
         const int centerY=height()/2;
         const int topY=centerY-scaleHeight/2;
-        const double vfov=cameraFieldOfView(qRound(zoom),curr_size.isEmpty()?size():curr_size,objectName().contains("RGB")).y();
         const double halfFov=vfov*0.5;
         painter->setPen(QPen(green_overlay,2));
         painter->drawLine(x,topY,x,topY+scaleHeight);
